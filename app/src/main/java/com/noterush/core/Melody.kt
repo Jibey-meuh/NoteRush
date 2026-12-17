@@ -49,8 +49,16 @@ object Transposer {
      */
     fun fit(melody: Melody, flute: FluteConfig): FittedScore {
         val available = flute.fingerings.map { it.semitonesFromSa }.toSortedSet()
-        require(available.isNotEmpty()) { "Aucun doigté configuré" }
         val pitched = melody.notes.mapNotNull { it.midi }
+        // Flûte sans aucune note configurée : on garde la mélodie telle quelle (rien n'est jouable)
+        if (available.isEmpty()) {
+            val notes = melody.notes.map { n ->
+                if (n.midi == null) ScoreNote(null, beats = n.beats)
+                else ScoreNote(Swara.fromSemitone(n.midi - flute.saMidi), Math.floorDiv(n.midi - flute.saMidi, 12), n.beats)
+            }
+            return FittedScore(Score(melody.title.ifBlank { "Partition importée" }, melody.bpm.coerceIn(20, 300),
+                SargamParser.format(notes).ifBlank { "_" }), 0, 0, pitched.size)
+        }
         if (pitched.isEmpty()) return FittedScore(Score(melody.title, melody.bpm, "_"), 0, 0, 0)
 
         fun place(rel: Int): Pair<Int, Int> { // (position finale, coût) 0 = direct, 1 = octave, 3 = approx

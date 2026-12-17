@@ -109,7 +109,7 @@ object Repertoire {
             val notes = degrees.subList(lo, hi + 1)
             if (notes.last() < 12) {
                 val missing = degrees.filter { it in 0..12 && it !in all }
-                    .joinToString(", ") { Swara.fromSemitone(it).sargam }
+                    .joinToString(", ") { NoteNames.western(flute.saMidi + it, NoteNaming.LETTERS).trimEnd { c -> c.isDigit() || c == '-' } }
                 out += Suggestion(Score(sc.name, 60, "S"), Playability.NO, "Il manque : $missing", true)
                 continue
             }

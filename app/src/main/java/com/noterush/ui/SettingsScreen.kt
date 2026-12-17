@@ -48,9 +48,23 @@ fun SettingsScreen(vm: AppViewModel) {
     ) {
         Text("Réglages", style = MaterialTheme.typography.headlineSmall)
 
-        Text("Nom des notes", style = MaterialTheme.typography.titleMedium)
-        Text("Notation internationale : C D E F G A B (C = Do, D = Ré, E = Mi, F = Fa, G = Sol, A = La, B = Si), " +
-            "avec le numéro d'octave : C4 = Do du milieu du piano.", style = MaterialTheme.typography.bodyMedium)
+        Text("Nom des notes (partout dans l'app)", style = MaterialTheme.typography.titleMedium)
+        NoteNaming.offered.forEach { n ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.updateSettings(s.copy(naming = n)) }) {
+                RadioButton(selected = s.naming == n, onClick = { vm.updateSettings(s.copy(naming = n)) })
+                Text(if (n == NoteNaming.SOLFEGE) "Solfège français (Do Ré Mi)" else "Notation internationale (C D E)")
+            }
+        }
+        Text("Seconde notation, entre parenthèses à côté", style = MaterialTheme.typography.titleMedium)
+        (listOf<NoteNaming?>(null) + NoteNaming.offered.filter { it != s.naming }).forEach { n ->
+            val pick = { vm.updateSettings(s.copy(secondaryNaming = n)) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pick() }) {
+                RadioButton(selected = (s.secondaryNaming?.takeIf { it != s.naming }) == n, onClick = { pick() })
+                Text(when (n) { null -> "Aucune"; NoteNaming.SOLFEGE -> "Solfège français (Do Ré Mi)"; else -> "Notation internationale (C D E)" })
+            }
+        }
+        Text("Exemple : " + com.noterush.core.NoteNames.display(Swara.RE, 0, 60, s.naming) +
+            " · C4 = Do4 = Do du milieu du piano", style = MaterialTheme.typography.bodySmall)
 
         Text("Couleurs des notes", style = MaterialTheme.typography.titleMedium)
         Text("Touchez une pastille pour changer sa couleur.", style = MaterialTheme.typography.bodySmall)
@@ -63,7 +77,8 @@ fun SettingsScreen(vm: AppViewModel) {
                             .border(1.dp, Color.Gray, CircleShape)
                             .clickable { pickLane = i },
                     )
-                    Text(letter.toString(), style = MaterialTheme.typography.titleMedium)
+                    Text(com.noterush.core.NoteNames.western(intArrayOf(60, 62, 64, 65, 67, 69, 71)[i], s.naming).dropLast(1),
+                        style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 }
             }
         }

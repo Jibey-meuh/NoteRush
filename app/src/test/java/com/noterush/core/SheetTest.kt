@@ -127,4 +127,14 @@ class SheetTest {
         assertEquals(listOf("Do", "ré", null), s.withLyrics(listOf("Do", "ré", " ")).lyrics)
         assertEquals(s, s.withLyrics(listOf("x")))
     }
+
+    @Test fun fluteWithoutAnyNoteDoesNotCrash() {
+        val empty = FluteConfig(fingerings = emptyList())
+        val score = SungSongs.all[0].toFluteScore(empty)
+        assertEquals(SungSongs.all[0].notes.size, score.notes.size)
+        val fitted = Transposer.fit(SungSongs.all[1].toMelody(), empty)
+        assertTrue(fitted.approximatedNotes > 0)
+        Repertoire.scales(empty)
+        Instrument.flute(empty)
+    }
 }
