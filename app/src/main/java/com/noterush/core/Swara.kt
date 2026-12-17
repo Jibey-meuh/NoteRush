@@ -76,6 +76,9 @@ object NoteNames {
      */
     @Volatile var secondary: NoteNaming? = null
 
+    /** Notation principale (Réglages), pour les textes générés hors de l'interface. */
+    @Volatile var mainNaming: NoteNaming = NoteNaming.LETTERS
+
     private fun withSecond(first: String, naming: NoteNaming, other: (NoteNaming) -> String): String {
         val sec = secondary ?: return first
         return if (sec == naming) first else first + "(" + other(sec) + ")"

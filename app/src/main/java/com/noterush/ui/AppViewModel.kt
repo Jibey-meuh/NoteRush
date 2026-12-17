@@ -171,7 +171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val _settings = MutableStateFlow(storage.loadSettings().also { com.noterush.core.NoteNames.secondary = it.secondaryNaming })
+    private val _settings = MutableStateFlow(storage.loadSettings().also { com.noterush.core.NoteNames.secondary = it.secondaryNaming; com.noterush.core.NoteNames.mainNaming = it.naming })
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private val _live = MutableStateFlow(LiveState())
@@ -401,6 +401,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun updateSettings(s: AppSettings) {
         com.noterush.core.NoteNames.secondary = s.secondaryNaming
+        com.noterush.core.NoteNames.mainNaming = s.naming
         _settings.value = s; storage.saveSettings(s)
     }
 

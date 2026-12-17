@@ -1,6 +1,8 @@
 package com.noterush.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,6 +40,9 @@ import com.noterush.core.FittedScore
 import com.noterush.core.NoteNames
 import com.noterush.core.Playability
 import com.noterush.core.Repertoire
+import com.noterush.core.ScaleMaker
+import com.noterush.core.ScalePattern
+import com.noterush.core.ScaleType
 import com.noterush.core.SargamParser
 import com.noterush.core.Score
 import com.noterush.core.Suggestion
@@ -69,7 +75,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
 
     val extraTunes by vm.extraTunes.collectAsStateWithLifecycle()
     val tunes = remember(flute, extraTunes) { Repertoire.tunes(flute, extraTunes) }
-    val scales = remember(flute) { Repertoire.scales(flute) }
+    val scales = remember(flute) { com.noterush.core.ScaleMaker.suggestions(flute) }
     val available = remember(flute) {
         flute.fingerings.map { it.swara to it.octave }.distinct()
             .sortedBy { it.first.semitone + 12 * it.second }
@@ -195,6 +201,11 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                                 }
                             }
                         }
+                        if (tab == 1) item { ScaleMakerCard(flute, settings, ::add) }
+                        if (tab == 1) item {
+                            Text("Gammes complètes sur ta flûte (${scales.size})", fontFamily = Baloo, fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp, color = bc.ink, modifier = Modifier.padding(top = 6.dp))
+                        }
                         items(if (tab == 0) tunes else scales) { s -> SuggestionCard(s, settings, flute.saMidi, ::add) }
                     }
                     else -> Column {
@@ -222,6 +233,71 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                     }
                 }
             }
+        }
+    }
+}
+
+/** Créateur de gamme : note de départ, type, exercice, octaves et tempo, avec les notes de la flûte. */
+@Composable
+private fun ScaleMakerCard(flute: com.noterush.core.FluteConfig, settings: com.noterush.data.AppSettings, onAdd: (Score, Boolean) -> Unit) {
+    val bc = LocalNoteRush.current
+    val avail = remember(flute) { ScaleMaker.available(flute) }
+    var tonic by remember(flute) { mutableIntStateOf(if (0 in avail) 0 else avail.firstOrNull() ?: 0) }
+    var type by remember { mutableStateOf(ScaleType.MAJOR) }
+    var pattern by remember { mutableStateOf(ScalePattern.UP_DOWN) }
+    var octaves by remember { mutableIntStateOf(1) }
+    var bpm by remember { mutableIntStateOf(70) }
+    if (avail.isEmpty()) return
+    val made = remember(flute, tonic, type, pattern, octaves, bpm) { ScaleMaker.make(flute, tonic, type, pattern, octaves, bpm) }
+    val possible = remember(flute, type, octaves) {
+        avail.filter { t -> ScaleMaker.degrees(t, type, octaves).all { it in avail } }.toSet()
+    }
+
+    @Composable
+    fun Label(t: String) = Text(t, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = bc.ink, modifier = Modifier.padding(top = 4.dp))
+
+    Column(Modifier.fillMaxWidth().background(bc.cell, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("🎼 Créer ma gamme", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = bc.ink)
+        Text("Choisis la note de départ, le type et l'exercice. Les notes en ✓ permettent une gamme complète sur ta flûte.",
+            fontSize = 12.sp, color = bc.ink)
+        Label("Note de départ")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            avail.forEach { t ->
+                FilterChip(selected = t == tonic, onClick = { tonic = t },
+                    label = { Text((if (t in possible) "✓ " else "") + ScaleMaker.noteName(flute, t)) })
+            }
+        }
+        Label("Type de gamme")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ScaleType.entries.forEach { t -> FilterChip(selected = t == type, onClick = { type = t }, label = { Text(t.label) }) }
+        }
+        Text(type.hint, fontSize = 12.sp, color = bc.ink)
+        Label("Exercice")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ScalePattern.entries.forEach { p -> FilterChip(selected = p == pattern, onClick = { pattern = p }, label = { Text(p.label) }) }
+        }
+        Text(pattern.hint, fontSize = 12.sp, color = bc.ink)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Octaves", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = bc.ink)
+            (1..2).forEach { o -> FilterChip(selected = o == octaves, onClick = { octaves = o }, label = { Text("$o") }) }
+            Text("  Tempo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = bc.ink)
+            TextButton(onClick = { bpm = (bpm - 10).coerceAtLeast(40) }) { Text("−", color = bc.ink, fontSize = 18.sp) }
+            Text("$bpm", color = bc.ink)
+            TextButton(onClick = { bpm = (bpm + 10).coerceAtMost(160) }) { Text("+", color = bc.ink, fontSize = 18.sp) }
+        }
+        Text(made.score.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = bc.ink)
+        Text(NoteNames.preview(SargamParser.parse(made.score.text), flute.saMidi, settings.naming, max = 18), fontSize = 13.sp, color = bc.ink)
+        when {
+            made.missing.isNotEmpty() -> Text(
+                "⚠ Il manque sur ta flûte : " + made.missing.joinToString(", ") { ScaleMaker.noteName(flute, it) } +
+                    ". Choisis une note de départ marquée ✓ ou une gamme à 5 notes.",
+                fontSize = 13.sp, color = bc.hot, fontWeight = FontWeight.Bold)
+            made.needsHalfHoles -> Text("✓ Toutes les notes existent sur ta flûte (avec des demi-trous)", fontSize = 13.sp, color = bc.num)
+            else -> Text("✓ Toutes les notes existent sur ta flûte, sans demi-trou", fontSize = 13.sp, color = bc.num, fontWeight = FontWeight.Bold)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = made.missing.isEmpty(), onClick = { onAdd(made.score, true) }) { Text("▶ Jouer") }
+            OutlinedButton(enabled = made.missing.isEmpty(), onClick = { onAdd(made.score, false) }) { Text("+ Au répertoire") }
         }
     }
 }
