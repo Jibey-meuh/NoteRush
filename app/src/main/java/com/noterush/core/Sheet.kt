@@ -96,7 +96,7 @@ data class Sheet(
     )
 
     /** Mélodie sans paroles, pour les outils hérités de BansuriFlow (adaptation à la flûte, export ABC…). */
-    fun toMelody(): Melody = Melody(title, bpm, notes.map { MelodyNote(it.midi, it.beats) })
+    fun toMelody(): Melody = Melody(title, bpm, notes.map { MelodyNote(it.midi, it.beats, it.lyric) })
 
     companion object {
         /** Partition de flûte modifiée → partition commune, en gardant l'identité, les favoris et les paroles de [old]. */

@@ -53,10 +53,16 @@ object MusicXmlParser {
                             val oct = p.first("octave")?.text()?.toIntOrNull() ?: return@let null
                             NoteParsing.midiFromName(step + oct)?.plus(alter)
                         }
+                        // Parole du 1er couplet : « begin » / « middle » = le mot continue sur la note suivante
+                        val lyric = el.children("lyric").firstOrNull { (it.getAttribute("number").ifBlank { "1" }) == "1" }?.let { ly ->
+                            val txt = ly.children("text").joinToString("") { it.text() }.trim()
+                            val syl = ly.first("syllabic")?.text()
+                            if (txt.isEmpty()) null else if (syl == "begin" || syl == "middle") "$txt-" else txt
+                        }
                         val ties = el.children("tie").map { it.getAttribute("type") }
                         if ("stop" in ties && lastWasTieStart && out.isNotEmpty() && out.last().midi == midi) {
                             out[out.lastIndex] = out.last().copy(beats = out.last().beats + beats)
-                        } else out += MelodyNote(midi, beats)
+                        } else out += MelodyNote(midi, beats, lyric)
                         lastWasTieStart = "start" in ties
                     }
                 }

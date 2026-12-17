@@ -137,4 +137,30 @@ class SheetTest {
         Repertoire.scales(empty)
         Instrument.flute(empty)
     }
+
+    @Test fun aiAnswerWithLyricsKeepsThemUpToTheEditor() {
+        val answer = """{"title": "Au clair", "bpm": 90, "notes": [
+            {"p": "C4", "d": 1, "l": "Au"}, {"p": "C4", "d": 1, "l": "clair"}, {"p": "rest", "d": 1},
+            {"p": "E4", "d": 2, "l": "lu-"}, {"p": "D4", "d": 2, "l": "ne"}, {"p": "C4", "d": 1}]}"""
+        val m = AiScoreParser.parse(answer)
+        assertEquals(listOf("Au", "clair", null, "lu-", "ne", null), m.notes.map { it.lyric })
+        val fitted = Transposer.direct(m, FluteConfig())
+        assertEquals(m.notes.size, fitted.score.notes.size)
+        assertEquals(m.notes.map { it.lyric }, fitted.lyrics)
+        // Sans paroles : pas de liste
+        assertNull(Transposer.direct(SimpleCode.parse("C4 D4").toMelody(), FluteConfig()).lyrics)
+    }
+
+    @Test fun musicXmlLyricsAreRead() {
+        val xml = """<?xml version="1.0"?><score-partwise><part id="P1"><measure number="1">
+            <attributes><divisions>1</divisions></attributes>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice>
+              <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric></note>
+            <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice>
+              <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric></note>
+            <note><rest/><duration>2</duration><voice>1</voice></note>
+            </measure></part></score-partwise>"""
+        val m = MusicXmlParser.parse(xml.toByteArray(), "x")
+        assertEquals(listOf("Frè-", "re", null), m.notes.map { it.lyric })
+    }
 }

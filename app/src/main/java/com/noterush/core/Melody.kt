@@ -3,17 +3,23 @@ package com.noterush.core
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Une note "occidentale" importée : hauteur MIDI (null = silence) et durée en temps (noires). */
-data class MelodyNote(val midi: Int?, val beats: Double)
+/** Une note "occidentale" importée : hauteur MIDI (null = silence), durée en temps (noires) et syllabe chantée éventuelle. */
+data class MelodyNote(val midi: Int?, val beats: Double, val lyric: String? = null)
 
 /** Mélodie importée (fichier, photo…) avant adaptation à la flûte. */
 data class Melody(val title: String, val bpm: Int, val notes: List<MelodyNote>)
 
 /** Résultat de l'adaptation : la partition prête à jouer + ce qui a été changé. */
-data class FittedScore(val score: Score, val shiftSemitones: Int, val foldedNotes: Int, val approximatedNotes: Int, val asWritten: Boolean = false) {
+data class FittedScore(
+    val score: Score, val shiftSemitones: Int, val foldedNotes: Int, val approximatedNotes: Int,
+    val asWritten: Boolean = false,
+    /** Une syllabe par note de [score] (null = pas de parole), ou null si la partition importée n'a pas de paroles. */
+    val lyrics: List<String?>? = null,
+) {
     /** Explication en français simple de ce qui a été fait. */
     fun report(): String = if (asWritten) {
         "Partition gardée telle qu'elle est écrite." +
+            (if (lyrics != null) " Paroles lues : ${lyrics.count { it != null }} syllabes (à vérifier après « / » dans le code)." else "") +
             if (approximatedNotes > 0) " $approximatedNotes note(s) n'existent pas sur votre flûte : vous pourrez utiliser « Adapter à ma flûte » dans la bibliothèque." else ""
     } else buildList {
         if (shiftSemitones == 0) add("Aucune transposition nécessaire.")
@@ -58,6 +64,7 @@ object Transposer {
         return FittedScore(
             Score(melody.title.ifBlank { "Partition importée" }, melody.bpm.coerceIn(20, 300), SargamParser.format(notes).ifBlank { "_" }),
             0, 0, missing, asWritten = true,
+            lyrics = melody.notes.map { it.lyric?.trim()?.takeIf { l -> l.isNotEmpty() } }.takeIf { l -> l.any { it != null } },
         )
     }
 

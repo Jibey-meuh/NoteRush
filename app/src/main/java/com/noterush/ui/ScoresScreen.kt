@@ -190,6 +190,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             saMidi = flute.saMidi,
             naming = settings.naming,
             initial = st.fitted.score,
+            initialLyrics = st.fitted.lyrics,
             info = st.fitted.report() + " Vérifiez les notes, corrigez si besoin, puis enregistrez.",
             onSave = { s, ly -> vm.addScore(s, com.noterush.core.SheetOrigin.IMPORTED, ly); vm.clearImport() },
             onDelete = null,
