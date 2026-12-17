@@ -100,6 +100,9 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val heard by rememberUpdatedState(live.match?.fingering?.let { it.swara to it.octave })
     val heardCents by rememberUpdatedState(live.match?.cents)
+    // Voix : hauteur chantée en continu (en demi-tons MIDI, avec les cents), pour dessiner la courbe de la voix
+    val liveMidi by rememberUpdatedState(live.hz?.let { 69.0 + 12.0 * kotlin.math.ln(it / flute.a4Hz) / kotlin.math.ln(2.0) })
+    val voiceTrail = remember { ArrayList<Pair<Double, Double>>() }   // (temps, hauteur ; NaN = silence)
 
     val engine = remember(score) { PlayEngine(score.notes.timed(), score.bpm) }
     val scorer = remember(score, settings.difficulty) { PerformanceScorer(engine.notes, settings.toleranceCents, difficulty = settings.difficulty) }
@@ -153,7 +156,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     fun resetAll() {
         saveSession(false)
         recorded = false; playSeconds = 0.0
-        engine.reset(); scorer.reset(); popups.clear(); frame++
+        engine.reset(); scorer.reset(); popups.clear(); voiceTrail.clear(); frame++
     }
 
     DisposableEffect(Unit) {
@@ -170,6 +173,10 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                 val before = engine.beat
                 playSeconds += (now - last) / 1e9
                 engine.update((now - last) / 1e9, heard)
+                if (voice) {
+                    voiceTrail += engine.beat to (liveMidi ?: Double.NaN)
+                    if (voiceTrail.size > 6000) voiceTrail.subList(0, 1000).clear()
+                }
                 val after = engine.beat
                 scorer.waitMode = waitMode
                 scorer.observe(before, after - before, heard, heardCents)
@@ -260,7 +267,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().background(bc.paper)) {
             Canvas(Modifier.fillMaxSize().padding(top = 52.dp).then(dragModifier)) {
                 frame
-                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics)
+                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics, voiceTrail, if (voice) liveMidi else null)
             }
             // Bandeau : sortir, grosse pause, vitesse, métronome, note en cours, points et combo
             Row(
@@ -363,7 +370,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                 },
             ) {
                 frame
-                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics)
+                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics, voiceTrail, if (voice) liveMidi else null)
             }
         }
 
@@ -543,6 +550,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
     noteRects: ArrayList<Pair<Rect, Int>>,
     voice: Boolean = false,
     lyrics: List<String?>? = null,
+    voiceTrail: List<Pair<Double, Double>> = emptyList(),
+    liveMidi: Double? = null,
 ) {
     noteRects.clear()
     val ink = bc.ink
@@ -704,6 +713,35 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
         }
     }
 
+    // Voix : courbe de ce qui est chanté, posée sur la portée, du rouge (faux) au vert (juste)
+    if (voice) {
+        fun yOfMidi(m: Double): Float {
+            val lo = kotlin.math.floor(m).toInt()
+            val f = (m - lo).toFloat()
+            val a = yOf(staffStep(lo)); val b = yOf(staffStep(lo + 1))
+            return (a + (b - a) * f).coerceIn(4.dp.toPx(), size.height - 4.dp.toPx())
+        }
+        fun expectedAt(b: Double): Int? = engine.notes.firstOrNull { b >= it.startBeat && b < it.endBeat }
+            ?.note?.swara?.let { sw -> engine.notes.first { b >= it.startBeat && b < it.endBeat }.note.let { n -> midiOf(sw, n.octave) } }
+        val w = 4.dp.toPx()
+        var prev: Pair<Offset, Double>? = null
+        for ((b, m) in voiceTrail) {
+            val x = xOf(b)
+            if (m.isNaN() || x < -w || x > px + w) { prev = null; continue }
+            val pt = Offset(x, yOfMidi(m))
+            val col = tuneColor(expectedAt(b)?.let { (m - it) * 100.0 })
+            prev?.let { (p0, _) -> if (kotlin.math.abs(pt.x - p0.x) < 40.dp.toPx()) drawLine(col, p0, pt, w, cap = androidx.compose.ui.graphics.StrokeCap.Round) }
+            prev = pt to m
+        }
+        // Point de la voix en direct, sur le repère
+        liveMidi?.let { m ->
+            val col = tuneColor(expectedAt(beat)?.let { (m - it) * 100.0 })
+            val c = Offset(px, yOfMidi(m))
+            drawCircle(Color.White, 9.dp.toPx(), c)
+            drawCircle(col, 7.dp.toPx(), c)
+        }
+    }
+
     // Cartouche fixe : fond papier, portée, clé de sol, chiffrage
     drawRect(Color.Black.copy(alpha = 0.12f), Offset(panelW, 0f), Size(5.dp.toPx(), size.height))
     drawRect(bc.paper, Offset.Zero, Size(panelW, size.height))
@@ -744,13 +782,18 @@ private fun VoiceMeter(cents: Int?, hearing: Boolean, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.fillMaxWidth().height(34.dp)) {
             val mid = size.width / 2
-            drawRoundRect(bc.track, Offset(0f, size.height * 0.35f), Size(size.width, size.height * 0.3f), CornerRadius(12f))
-            drawRoundRect(Color(0xFF43A047).copy(alpha = 0.45f), Offset(mid - size.width * 0.15f, size.height * 0.35f),
-                Size(size.width * 0.3f, size.height * 0.3f), CornerRadius(12f))
+            // Barre en dégradé : rouge (trop bas) → vert (juste, au centre) → rouge (trop haut)
+            drawRoundRect(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(Color(0xFFD32F2F), Color(0xFFF9A825), Color(0xFF2E7D32), Color(0xFFF9A825), Color(0xFFD32F2F)),
+                ),
+                Offset(0f, size.height * 0.3f), Size(size.width, size.height * 0.4f), CornerRadius(14f),
+            )
             drawLine(bc.ink.copy(alpha = 0.6f), Offset(mid, 0f), Offset(mid, size.height), 2.dp.toPx())
             if (cents != null) {
                 val x = mid + (cents.coerceIn(-50, 50) / 50f) * mid * 0.95f
-                drawCircle(if (ok) Color(0xFF2E7D32) else bc.hot, size.height * 0.42f, Offset(x, size.height / 2))
+                drawCircle(Color.White, size.height * 0.48f, Offset(x, size.height / 2))
+                drawCircle(tuneColor(cents.toDouble()), size.height * 0.38f, Offset(x, size.height / 2))
             }
         }
         Text(
@@ -795,4 +838,18 @@ private fun KaraokeLine(lyrics: List<String?>, current: Int, modifier: Modifier)
         text, fontFamily = Mukta, fontSize = 24.sp, maxLines = 2,
         modifier = modifier.background(bc.cell, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
     )
+}
+
+
+/** Couleur de justesse : vert quand c'est juste (moins de 15 cents d'écart), puis orange, puis rouge (un demi-ton ou plus). */
+internal fun tuneColor(cents: Double?): Color {
+    if (cents == null) return Color(0xFF6D4C41)
+    val e = kotlin.math.abs(cents)
+    val green = Color(0xFF2E7D32); val orange = Color(0xFFF9A825); val red = Color(0xFFD32F2F)
+    return when {
+        e <= 15 -> green
+        e <= 50 -> androidx.compose.ui.graphics.lerp(green, orange, ((e - 15) / 35).toFloat())
+        e <= 100 -> androidx.compose.ui.graphics.lerp(orange, red, ((e - 50) / 50).toFloat())
+        else -> red
+    }
 }

@@ -12,6 +12,11 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.2.2
+
+- Jeu à la voix : courbe de la voix dessinée sur la portée qui défile, colorée du rouge (faux) au vert (juste),
+  avec un point sur le repère qui montre la note chantée en direct. Aiguille de justesse en dégradé rouge → vert → rouge.
+
 ## Version 0.2.1
 
 - IA réparée : Groq a retiré « llama-3.3-70b-versatile » (août 2026). Texte : « openai/gpt-oss-120b », photos : « qwen/qwen3.8-27b ».
