@@ -12,6 +12,10 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.2.9
+
+- Export : « 👁 Afficher le code simple » montre le code à l'écran (texte sélectionnable), avec un bouton « 📋 Copier ».
+
 ## Version 0.2.8
 
 - Photo de partition : l'IA lit aussi les paroles (1er couplet) et attache chaque syllabe à sa note, pour le karaoké.

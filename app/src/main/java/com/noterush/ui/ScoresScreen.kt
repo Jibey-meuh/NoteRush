@@ -347,6 +347,7 @@ private fun ExportDialog(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showCode by remember { mutableStateOf(false) }
     fun run(block: suspend () -> Unit) {
         scope.launch {
             busy = true; error = null
@@ -361,6 +362,9 @@ private fun ExportDialog(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Choisissez le format, puis l'application où l'envoyer (mail, Drive, WhatsApp, impression…).",
                     style = MaterialTheme.typography.bodySmall)
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { showCode = true }) {
+                    Text("👁 Afficher le code simple")
+                }
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
                     val t = ScoreExport.appText(score, flute, settings, sheet)
                     ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "txt"), "text/plain", score.title, t)
@@ -383,6 +387,29 @@ private fun ExportDialog(
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Fermer") } },
     )
+    if (showCode) {
+        val code = remember { ScoreExport.appText(score, flute, settings, sheet) }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        var copied by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showCode = false },
+            title = { Text("Code simple de « ${score.title} »") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Texte sélectionnable : on peut aussi en copier un morceau à la main
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(code, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (copied) Text("✓ Copié : vous pouvez le coller où vous voulez.", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(code)); copied = true }) { Text("📋 Copier") }
+            },
+            dismissButton = { TextButton(onClick = { showCode = false }) { Text("Fermer") } },
+        )
+    }
 }
 
 
