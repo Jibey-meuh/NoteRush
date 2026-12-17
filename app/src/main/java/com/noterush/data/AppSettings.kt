@@ -13,9 +13,9 @@ enum class Accompaniment(val label: String) {
 /** Réglages généraux de l'application (écran "Réglages"). */
 @Serializable
 data class AppSettings(
-    val naming: NoteNaming = NoteNaming.SOLFEGE,
-    /** Seconde notation, toujours affichée entre parenthèses à côté de la première (null = aucune). */
-    val secondaryNaming: NoteNaming? = NoteNaming.LETTERS,
+    val naming: NoteNaming = NoteNaming.LETTERS,
+    /** (Ancien) Seconde notation, toujours affichée entre parenthèses à côté de la première (null = aucune). */
+    val secondaryNaming: NoteNaming? = null,
     /** Une couleur par colonne : Sa, Re, Ga, Ma, Pa, Dha, Ni (format 0xAARRGGBB). */
     val laneColors: List<Long> = DEFAULT_COLORS,
     /** Colonnes dont vous avez choisi la couleur. Les autres suivent l'arc-en-ciel : grave = rouge, aigu = violet. */
@@ -50,6 +50,8 @@ data class AppSettings(
     /** Tessiture de la voix (notes MIDI), réglée dans la bibliothèque. Par défaut : ténor / alto (Do3–Do5). */
     val voiceLow: Int = 48,
     val voiceHigh: Int = 72,
+    /** Couleur de chaque note, de C à B (arc-en-ciel : C rouge … B violet). Les dièses prennent la couleur entre deux. */
+    val noteColors: List<Long> = RAINBOW,
 ) {
     val voiceSelected: Boolean get() = instrument == "voice"
 
@@ -58,9 +60,23 @@ data class AppSettings(
         copy(laneColors = laneColors.toMutableList().also { it[lane] = c }, customLanes = customLanes + lane)
 
     /** Revient à l'arc-en-ciel automatique pour toutes les notes. */
-    fun withDefaultColors() = copy(laneColors = DEFAULT_COLORS, customLanes = emptySet())
+    fun withDefaultColors() = copy(laneColors = DEFAULT_COLORS, customLanes = emptySet(), noteColors = RAINBOW)
+
+    /** Change la couleur d'une note (0 = C … 6 = B). */
+    fun withNoteColor(letter: Int, c: Long) =
+        copy(noteColors = (noteColors.takeIf { it.size == 7 } ?: RAINBOW).toMutableList().also { it[letter] = c })
 
     companion object {
+        /** Arc-en-ciel de NoteRush : C rouge, D orange, E jaune, F vert, G bleu, A indigo, B violet. */
+        val RAINBOW = listOf(
+            0xFFE53935, // C rouge
+            0xFFFB8C00, // D orange
+            0xFFFDD835, // E jaune
+            0xFF43A047, // F vert
+            0xFF1E88E5, // G bleu
+            0xFF3949AB, // A indigo
+            0xFF8E24AA, // B violet
+        )
         val DEFAULT_COLORS = listOf(
             0xFFE53935, // Sa  rouge
             0xFFFB8C00, // Re  orange

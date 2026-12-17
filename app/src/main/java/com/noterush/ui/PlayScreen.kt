@@ -452,12 +452,11 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         )
     }
 
-    pickLane?.let { lane ->
-        val sw = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)[lane]
+    pickLane?.let { letter ->
         ColorPickerDialog(
-            title = "Couleur de " + NoteNames.pitchName(sw, flute.saMidi, settings.naming),
-            initial = noteColor(sw, 0, settings).toArgb().toLong() and 0xFFFFFFFFL,
-            onPick = { c -> vm.updateSettings(settings.withLaneColor(lane, c)) },
+            title = "Couleur de " + "CDEFGAB"[letter],
+            initial = (settings.noteColors.getOrNull(letter) ?: com.noterush.data.AppSettings.RAINBOW[letter]),
+            onPick = { c -> vm.updateSettings(settings.withNoteColor(letter, c)) },
             onClose = { pickLane = null },
         )
     }
@@ -485,7 +484,7 @@ private fun NextCard(note: com.noterush.core.ScoreNote?, flute: com.noterush.cor
                      settings: com.noterush.data.AppSettings, modifier: Modifier, voice: Boolean = false, lyric: String? = null) {
     val bc = LocalNoteRush.current
     val sw = note?.swara
-    val bg = if (sw != null) noteColor(sw, note.octave, settings) else bc.track
+    val bg = if (sw != null) noteColor(sw, note.octave, settings, flute.saMidi) else bc.track
     val ink = Color(0xFF2D0F2A)
     Row(
         modifier.fillMaxWidth().heightIn(min = 62.dp).background(bg, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -597,8 +596,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
         val x1 = xOf(tn.endBeat) - 2.dp.toPx()
         if (x1 < 0 || x0 > size.width) return@forEachIndexed
         val r = Rect(x0, top, x1, bottom)
-        noteRects += r to sw.lane
-        val color = noteColor(sw, tn.note.octave, settings)
+        noteRects += r to letterIndex(midiOf(sw, tn.note.octave))
+        val color = noteColor(sw, tn.note.octave, settings, flute.saMidi)
         val res = scorer.result(i)
         val isCur = i == cur
         val liveOk = isCur && heard == (sw to tn.note.octave)
@@ -685,7 +684,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
         val f = if (voice) null else flute.nearestFingering(sw, tn.note.octave)
         val approx = !voice && flute.fingeringFor(sw, tn.note.octave) == null
         val (txt, last) = if (voice) ("" to -1) else f?.let { holesBadge(it.holes) } ?: ("–" to -1)
-        val bcol = if (voice) noteColor(sw, tn.note.octave, settings) else if (last >= 0) holeColor(last) else Color(0xFF9AA0A6)
+        val bcol = if (voice) noteColor(sw, tn.note.octave, settings, flute.saMidi) else if (last >= 0) holeColor(last) else Color(0xFF9AA0A6)
         val res = scorer.result(i)
         if (res != null && res.grade != Grade.MISS) {
             drawCircle(bcol.copy(alpha = 0.25f + 0.35f * res.quality.toFloat()), pr * (1.3f + 0.4f * res.quality.toFloat()), Offset(cx, cy))

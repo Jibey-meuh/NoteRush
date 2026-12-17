@@ -12,6 +12,13 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.2.3
+
+- Couleurs fixes par note, en arc-en-ciel : C rouge, D orange, E jaune, F vert, G bleu, A indigo, B violet
+  (dièses entre deux, plus clair dans l'aigu, plus foncé dans le grave), quelle que soit la tonalité de la flûte.
+- Noms des notes uniquement en notation internationale (C4, D4…), sans seconde notation.
+- Réglages : pastilles de couleur lisibles (C à B sur une ligne) ; onglet « Partitions » sur une seule ligne.
+
 ## Version 0.2.2
 
 - Jeu à la voix : courbe de la voix dessinée sur la portée qui défile, colorée du rouge (faux) au vert (juste),

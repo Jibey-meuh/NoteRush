@@ -294,7 +294,7 @@ fun ScoreComposer(
                             if (isSel) drawRoundRect(ink, Offset(x0, top), Size(x1 - x0, bottom - top), CornerRadius(8.dp.toPx()), style = Stroke(2.5.dp.toPx()))
                             return@forEach
                         }
-                        val color = noteColor(sw, n.octave, settings)
+                        val color = noteColor(sw, n.octave, settings, flute.saMidi)
                         drawRoundRect(color.copy(alpha = if (isSel) 0.7f else 0.4f), Offset(x0, top), Size(x1 - x0, bottom - top), CornerRadius(8.dp.toPx()))
                         if (isSel) drawRoundRect(ink, Offset(x0, top), Size(x1 - x0, bottom - top), CornerRadius(8.dp.toPx()), style = Stroke(3.dp.toPx()))
                         val midi = midiOf(sw, n.octave)
@@ -372,7 +372,7 @@ fun ScoreComposer(
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (choices + Choice(null, 0, null)).forEach { c ->
-                    ChoiceChip(c, byHoles, ::noteName, ::holesLabel, settings) { addNote(c, Composer.length(notes), dur) ; scrollX = maxOf(0f, scrollX) }
+                    ChoiceChip(c, byHoles, ::noteName, ::holesLabel, settings, saMidi = flute.saMidi) { addNote(c, Composer.length(notes), dur) ; scrollX = maxOf(0f, scrollX) }
                 }
             }
         }
@@ -400,7 +400,7 @@ fun ScoreComposer(
             title = "Ajouter au temps ${formatBeat(at)}",
             choices = choices, byHoles = byHoles, onByHoles = { byHoles = it },
             durIdx = durIdx, onDur = { durIdx = it }, dotted = dotted, onDotted = { dotted = it },
-            noteName = ::noteName, holesLabel = ::holesLabel, settings = settings,
+            noteName = ::noteName, holesLabel = ::holesLabel, settings = settings, saMidi = flute.saMidi,
             onPick = { c -> addNote(c, at, DURATIONS[durIdx].second * if (dotted) 1.5 else 1.0); addAt = null },
             onDelete = null,
             onClose = { addAt = null },
@@ -426,7 +426,7 @@ fun ScoreComposer(
             title = "Modifier : " + noteName(Choice(n.swara, n.octave, null)),
             choices = choices, byHoles = byHoles, onByHoles = { byHoles = it },
             durIdx = eDur, onDur = { eDur = it }, dotted = eDot, onDotted = { eDot = it },
-            noteName = ::noteName, holesLabel = ::holesLabel, settings = settings,
+            noteName = ::noteName, holesLabel = ::holesLabel, settings = settings, saMidi = flute.saMidi,
             onPick = { c ->
                 val nb = applyDur()
                 val i = notes.indexOfFirst { it.id == id }
@@ -460,9 +460,9 @@ private fun formatBeat(b: Double): String {
 @Composable
 private fun ChoiceChip(
     c: Choice, byHoles: Boolean, noteName: (Choice) -> String, holesLabel: (Fingering?) -> String,
-    settings: com.noterush.data.AppSettings, onClick: () -> Unit,
+    settings: com.noterush.data.AppSettings, saMidi: Int = 60, onClick: () -> Unit,
 ) {
-    val bg = c.swara?.let { noteColor(it, c.octave, settings) } ?: Color(0xFFBDBDBD)
+    val bg = c.swara?.let { noteColor(it, c.octave, settings, saMidi) } ?: Color(0xFFBDBDBD)
     val ink = Color(0xFF2D0F2A)
     Column(
         Modifier.heightIn(min = 52.dp).widthIn(min = 56.dp).background(bg.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
@@ -489,6 +489,7 @@ private fun ChoicePicker(
     dotted: Boolean, onDotted: (Boolean) -> Unit,
     noteName: (Choice) -> String, holesLabel: (Fingering?) -> String,
     settings: com.noterush.data.AppSettings,
+    saMidi: Int = 60,
     onPick: (Choice) -> Unit,
     onKeep: (() -> Unit)? = null,
     onDelete: (() -> Unit)?,
@@ -506,7 +507,7 @@ private fun ChoicePicker(
                 Text(if (byHoles) "Touchez le nombre de trous bouchés (↑ = souffle fort)" else "Touchez la note")
                 (choices + Choice(null, 0, null)).chunked(4).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        row.forEach { c -> ChoiceChip(c, byHoles, noteName, holesLabel, settings) { onPick(c) } }
+                        row.forEach { c -> ChoiceChip(c, byHoles, noteName, holesLabel, settings, saMidi = saMidi) { onPick(c) } }
                     }
                 }
             }

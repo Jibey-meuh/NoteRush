@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -47,43 +48,28 @@ fun SettingsScreen(vm: AppViewModel) {
     ) {
         Text("Réglages", style = MaterialTheme.typography.headlineSmall)
 
-        Text("Nom des notes (partout dans l'app)", style = MaterialTheme.typography.titleMedium)
-        NoteNaming.offered.forEach { n ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.updateSettings(s.copy(naming = n)) }) {
-                RadioButton(selected = s.naming == n, onClick = { vm.updateSettings(s.copy(naming = n)) })
-                Text(n.label)
-            }
-        }
-        Text("Seconde notation, entre parenthèses à côté", style = MaterialTheme.typography.titleMedium)
-        (listOf<NoteNaming?>(null) + NoteNaming.offered.filter { it != s.naming }).forEach { n ->
-            val pick = { vm.updateSettings(s.copy(secondaryNaming = n)) }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pick() }) {
-                RadioButton(selected = (s.secondaryNaming?.takeIf { it != s.naming }) == n, onClick = { pick() })
-                Text(n?.label ?: "Aucune")
-            }
-        }
-        Text(
-            "Exemple : " + com.noterush.core.NoteNames.display(Swara.RE, 0, 60, s.naming),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Text("Nom des notes", style = MaterialTheme.typography.titleMedium)
+        Text("Notation internationale : C D E F G A B (C = Do, D = Ré, E = Mi, F = Fa, G = Sol, A = La, B = Si), " +
+            "avec le numéro d'octave : C4 = Do du milieu du piano.", style = MaterialTheme.typography.bodyMedium)
 
-        Text("Couleurs des notes (touchez une pastille pour ouvrir le nuancier)", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            laneSwaras.forEach { sw ->
+        Text("Couleurs des notes", style = MaterialTheme.typography.titleMedium)
+        Text("Touchez une pastille pour changer sa couleur.", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            "CDEFGAB".forEachIndexed { i, letter ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val current = noteColor(sw, 0, s).toArgb().toLong() and 0xFFFFFFFFL
+                    val current = s.noteColors.getOrNull(i) ?: com.noterush.data.AppSettings.RAINBOW[i]
                     Box(
-                        Modifier.size(38.dp).background(Color(current.toInt()), CircleShape)
+                        Modifier.size(40.dp).background(Color(current.toInt()), CircleShape)
                             .border(1.dp, Color.Gray, CircleShape)
-                            .clickable { pickLane = sw.lane },
+                            .clickable { pickLane = i },
                     )
-                    Text(com.noterush.core.NoteNames.pitchName(sw, flute.saMidi, s.naming), style = MaterialTheme.typography.bodySmall)
+                    Text(letter.toString(), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
-        TextButton(onClick = { vm.updateSettings(s.withDefaultColors()) }) { Text("Arc-en-ciel par défaut") }
-        Text("Par défaut, arc-en-ciel selon la hauteur : graves en rouge et orange, aiguës vers le bleu et le violet. Une couleur choisie à la main reste la vôtre.",
-            style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { vm.updateSettings(s.withDefaultColors()) }) { Text("Revenir à l'arc-en-ciel") }
+        Text("Par défaut : C rouge, D orange, E jaune, F vert, G bleu, A indigo, B violet. Les dièses prennent la couleur " +
+            "entre deux notes. Plus clair dans l'aigu, plus foncé dans le grave.", style = MaterialTheme.typography.bodySmall)
 
         Text("Sensibilité du micro : ${"%.3f".format(s.minRms)}", style = MaterialTheme.typography.titleMedium)
         Text("Plus à gauche = réagit aux sons faibles ; plus à droite = ignore le bruit de fond.", style = MaterialTheme.typography.bodySmall)
@@ -123,11 +109,11 @@ fun SettingsScreen(vm: AppViewModel) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    pickLane?.let { lane ->
+    pickLane?.let { letter ->
         ColorPickerDialog(
-            title = "Couleur de " + com.noterush.core.NoteNames.pitchName(laneSwaras[lane], flute.saMidi, s.naming),
-            initial = noteColor(laneSwaras[lane], 0, s).toArgb().toLong() and 0xFFFFFFFFL,
-            onPick = { c -> vm.updateSettings(s.withLaneColor(lane, c)) },
+            title = "Couleur de " + "CDEFGAB"[letter],
+            initial = s.noteColors.getOrNull(letter) ?: com.noterush.data.AppSettings.RAINBOW[letter],
+            onPick = { c -> vm.updateSettings(s.withNoteColor(letter, c)) },
             onClose = { pickLane = null },
         )
     }

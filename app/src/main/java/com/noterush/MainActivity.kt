@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: String) {
-    HOME("Accueil", "★"), PLAY("Bibliothèque", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
+    HOME("Accueil", "★"), PLAY("Partitions", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
 }
 
 @Composable
@@ -112,7 +112,7 @@ private fun App(vm: AppViewModel = viewModel()) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t, onClick = { tab = t },
-                        icon = { Text(t.icon) }, label = { Text(t.label) },
+                        icon = { Text(t.icon) }, label = { Text(t.label, maxLines = 1, softWrap = false) },
                     )
                 }
             }

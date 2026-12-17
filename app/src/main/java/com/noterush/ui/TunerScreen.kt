@@ -50,7 +50,7 @@ fun TunerScreen(vm: AppViewModel) {
         val hz = live.hz
         if (m != null) {
             val f = m.fingering
-            val color = noteColor(f.swara, f.octave, settings)
+            val color = noteColor(f.swara, f.octave, settings, flute.saMidi)
             Text(
                 NoteNames.display(f.swara, f.octave, flute.saMidi, settings.naming),
                 fontSize = 64.sp, fontWeight = FontWeight.Bold, color = color,

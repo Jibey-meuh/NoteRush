@@ -71,13 +71,8 @@ class Storage(context: Context) {
     fun saveInstruments(l: List<com.noterush.core.Instrument>) = save(k("instruments"), l)
 
     fun loadSettings(): AppSettings = load("settings") { AppSettings() }.let { s ->
-        // NoteRush ne propose plus le sargam : Do Ré Mi à la place
-        if (s.naming == com.noterush.core.NoteNaming.SARGAM || s.secondaryNaming == com.noterush.core.NoteNaming.SARGAM)
-            s.copy(
-                naming = if (s.naming == com.noterush.core.NoteNaming.SARGAM) com.noterush.core.NoteNaming.SOLFEGE else s.naming,
-                secondaryNaming = s.secondaryNaming.takeIf { it != com.noterush.core.NoteNaming.SARGAM },
-            )
-        else s
+        // NoteRush écrit toujours les notes en lettres internationales (C D E…), sans seconde notation
+        s.copy(naming = com.noterush.core.NoteNaming.LETTERS, secondaryNaming = null)
     }.let { s ->
         // Anciennes versions : une couleur changée à la main reste la vôtre
         if (s.customLanes.isNotEmpty()) s

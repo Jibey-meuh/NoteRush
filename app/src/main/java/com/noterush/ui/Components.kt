@@ -37,16 +37,30 @@ import com.noterush.data.AppSettings
  * chaude (rouge, orange), plus elle est aiguë, plus elle va vers le bleu et le violet.
  * Si vous avez choisi la couleur de cette note dans le nuancier, c'est la vôtre (plus claire à l'aigu, plus foncée au grave).
  */
-fun noteColor(swara: Swara, octave: Int, settings: AppSettings): Color {
-    if (swara.lane !in settings.customLanes) {
-        val rel = swara.semitone + 12 * octave          // de Ma grave (-7) à Pa aigu (+19)
-        val t = ((rel + 7) / 26f).coerceIn(0f, 1f)
-        return Color.hsl(t * 285f, 0.78f, 0.52f)
-    }
-    val base = Color(settings.laneColors.getOrElse(swara.lane) { 0xFFFFFFFF }.toInt())
+fun noteColor(swara: Swara, octave: Int, settings: AppSettings, saMidi: Int): Color =
+    pitchColor(saMidi + swara.semitone + 12 * octave, settings)
+
+/** Lettre de la note (0 = C … 6 = B) et dièse, pour chaque demi-ton. */
+private val LETTER_OF = intArrayOf(0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)
+private val IS_SHARP = booleanArrayOf(false, true, false, true, false, false, true, false, true, false, true, false)
+
+/** Lettre (0 = C … 6 = B) d'une note MIDI : sert à choisir sa couleur. */
+fun letterIndex(midi: Int) = LETTER_OF[Math.floorMod(midi, 12)]
+
+/**
+ * Couleur d'une note : arc-en-ciel fixe de C (rouge) à B (violet), quelle que soit la tonalité de l'instrument.
+ * Un dièse prend la couleur entre sa note et la suivante. Plus clair vers l'aigu, plus foncé vers le grave.
+ */
+fun pitchColor(midi: Int, settings: AppSettings): Color {
+    val pc = Math.floorMod(midi, 12)
+    val l = LETTER_OF[pc]
+    val colors = settings.noteColors.takeIf { it.size == 7 } ?: AppSettings.RAINBOW
+    var base = Color(colors[l].toInt())
+    if (IS_SHARP[pc]) base = lerp(base, Color(colors[(l + 1) % 7].toInt()), 0.5f)
+    val oct = Math.floorDiv(midi, 12) - 1
     return when {
-        octave >= Octave.TAR -> lerp(base, Color.White, 0.35f)
-        octave <= Octave.MANDRA -> lerp(base, Color.Black, 0.35f)
+        oct >= 5 -> lerp(base, Color.White, (0.22f * (oct - 4)).coerceAtMost(0.45f))
+        oct <= 3 -> lerp(base, Color.Black, (0.22f * (4 - oct)).coerceAtMost(0.45f))
         else -> base
     }
 }
