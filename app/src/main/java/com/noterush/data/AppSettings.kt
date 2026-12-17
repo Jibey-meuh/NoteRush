@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class Accompaniment(val label: String) {
     NONE("Pas de son"),
-    SYNTH("Son de flûte"),
+    SYNTH("Son de piano"),
     SAMPLES("Mes enregistrements"),
 }
 

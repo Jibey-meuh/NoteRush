@@ -129,3 +129,71 @@ class SampleVoice(
         return i < total
     }
 }
+
+/**
+ * Son de piano synthétisé, pour donner l'exemple : frappe du marteau, harmoniques légèrement
+ * désaccordées (comme de vraies cordes), chaque harmonique s'éteint plus vite que la fondamentale,
+ * deux cordes par note pour un son plus rond. La note s'éteint doucement à la fin de [durationSec].
+ */
+class PianoVoice(
+    hz: Double,
+    durationSec: Double,
+    private val sampleRate: Int,
+    private val volume: Float,
+) : Voice {
+    private val n = HARMONICS
+    private val inc = DoubleArray(2 * n)
+    private val amp = DoubleArray(2 * n)
+    private val decay = DoubleArray(2 * n)        // facteur multiplicatif par échantillon
+    private val level = DoubleArray(2 * n)
+    private val phase = DoubleArray(2 * n)
+    private val holdEnd = (durationSec * sampleRate).toInt()
+    private val total = holdEnd + (RELEASE * sampleRate).toInt()
+    private var i = 0
+    private val rnd = java.util.Random(3)
+
+    init {
+        // Plus la note est grave, plus elle sonne longtemps
+        val tau = (2.2 * Math.pow(261.6 / hz, 0.45)).coerceIn(0.6, 4.0)
+        for (k in 1..n) {
+            val fk = k * hz * kotlin.math.sqrt(1 + INHARMONICITY * k * k)
+            val a = (if (k == 1) 1.0 else 0.75 / Math.pow(k.toDouble(), 1.25)) * if (fk > sampleRate / 2.2) 0.0 else 1.0
+            for (s in 0..1) {
+                val j = 2 * (k - 1) + s
+                val detune = if (s == 0) 1.0 else Math.pow(2.0, 0.7 / 1200)   // 2e corde, très légèrement plus haute
+                inc[j] = 2 * PI * fk * detune / sampleRate
+                amp[j] = a * 0.5
+                decay[j] = exp(-1.0 / (tau / (1 + 0.35 * (k - 1)) * sampleRate))
+                level[j] = 1.0
+            }
+        }
+    }
+
+    override fun render(out: FloatArray, n: Int): Boolean {
+        for (q in 0 until n) {
+            if (i >= total) return false
+            val t = i.toDouble() / sampleRate
+            var v = 0.0
+            for (j in inc.indices) {
+                if (amp[j] == 0.0) continue
+                phase[j] += inc[j]
+                if (phase[j] > 2 * PI) phase[j] -= 2 * PI
+                v += amp[j] * level[j] * sin(phase[j])
+                level[j] *= decay[j]
+            }
+            // Frappe du marteau : un petit bruit très court au début
+            if (t < 0.012) v += 0.25 * rnd.nextGaussian() * (1 - t / 0.012)
+            val attack = min(1.0, t / 0.003)
+            val rel = if (i < holdEnd) 1.0 else 1.0 - (i - holdEnd).toDouble() / (total - holdEnd)
+            out[q] += (volume * 0.55 * v * attack * rel).toFloat()
+            i++
+        }
+        return i < total
+    }
+
+    companion object {
+        const val HARMONICS = 8
+        const val INHARMONICITY = 0.0004
+        const val RELEASE = 0.18
+    }
+}

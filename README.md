@@ -12,6 +12,12 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.2.4
+
+- Son de piano (synthétisé) pour les notes d'exemple, à la place du son de flûte.
+- Jeu à la voix : la note chantée s'affiche sous l'accordeur (« Tu chantes : E4 », en couleur de justesse),
+  et un bouton 🎹 fait entendre la première note de la partition au piano.
+
 ## Version 0.2.3
 
 - Couleurs fixes par note, en arc-en-ciel : C rouge, D orange, E jaune, F vert, G bleu, A indigo, B violet

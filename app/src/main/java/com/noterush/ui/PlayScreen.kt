@@ -138,9 +138,26 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
             val sample = if (st.accompaniment == Accompaniment.SAMPLES && fing != null) vm.samples.load(vm.samples.key(fing)) else null
             vm.audio.mixer.add(
                 if (sample != null) SampleVoice(sample, seconds * 0.95, sr, st.accompanimentVolume)
-                else FluteVoice(hz, seconds * 0.92, sr, st.accompanimentVolume * 0.8f),
+                else com.noterush.core.PianoVoice(hz, seconds * 0.95, sr, st.accompanimentVolume * 0.8f),
             )
         }
+    }
+
+    /** Note de la partition à chanter en ce moment (MIDI), null pendant un silence. */
+    fun expectedNowMidi(): Int? {
+        val i = engine.currentIndex().takeIf { it >= 0 } ?: engine.notes.indexOfFirst { it.startBeat >= engine.beat }
+        val n = engine.notes.getOrNull(i)?.note ?: return null
+        val sw = n.swara ?: return null
+        return flute.saMidi + sw.semitone + 12 * n.octave
+    }
+
+    /** Fait entendre la première note de la partition, au piano, pour prendre le ton. */
+    fun playFirstNote() {
+        val first = engine.notes.firstOrNull { it.note.swara != null }?.note ?: return
+        val sw = first.swara ?: return
+        val hz = flute.saHz * Math.pow(2.0, (sw.semitone + 12 * first.octave) / 12.0)
+        vm.audio.start()
+        vm.audio.mixer.add(com.noterush.core.PianoVoice(hz, 1.6, sr, 0.8f))
     }
 
     // ---- Progression : chaque partie est notée dans l'historique ----
@@ -292,6 +309,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                     { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.width(230.dp))
                 Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
                     { vm.updateSettings(settings.copy(metronomeOn = !settings.metronomeOn)) }, Modifier.width(120.dp))
+                if (voice) Seg(listOf("🎹"), -1, { playFirstNote() }, Modifier.width(56.dp))
                 val sw = nowNote?.note?.swara
                 Text(
                     (sw?.let { NoteNames.display(it, nowNote?.note?.octave ?: 0, flute.saMidi, settings.naming) } ?: "") +
@@ -322,7 +340,23 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
 
         // Flûte dessinée : trous à boucher pour la note en cours (pas pour la voix)
         if (!voice) FluteDrawing(nowFing?.holes ?: List(flute.holeCount) { HoleState.OPEN }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
-        else VoiceMeter(live.match?.cents, live.hz != null, Modifier.fillMaxWidth().padding(vertical = 6.dp))
+        else {
+            VoiceMeter(live.match?.cents, live.hz != null, Modifier.fillMaxWidth().padding(vertical = 6.dp))
+            // Note chantée en ce moment, juste sous l'accordeur
+            val sung = liveMidi?.let { m ->
+                val r = Math.round(m).toInt()
+                val c = ((m - r) * 100).roundToIntSafe()
+                NoteNames.western(r, com.noterush.core.NoteNaming.LETTERS) to c
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tu chantes :", fontSize = 16.sp, color = bc.ink)
+                Text(sung?.first ?: "–", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 34.sp,
+                    color = sung?.let { tuneColor(expectedNowMidi()?.let { e -> (liveMidi!! - e) * 100.0 }) } ?: bc.ink)
+                sung?.let { Text((if (it.second > 0) "+" else "") + "${it.second} cents", fontSize = 14.sp, color = bc.ink) }
+                Box(Modifier.weight(1f))
+                Seg(listOf("🎹 1re note"), -1, { playFirstNote() }, Modifier.width(130.dp))
+            }
+        }
 
         // Note en cours
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.heightIn(min = 56.dp)) {
@@ -852,3 +886,6 @@ internal fun tuneColor(cents: Double?): Color {
         else -> red
     }
 }
+
+
+private fun Double.roundToIntSafe(): Int = if (isNaN()) 0 else Math.round(this).toInt()
