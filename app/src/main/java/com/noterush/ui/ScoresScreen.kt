@@ -69,6 +69,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     var onlyFavorites by remember { mutableStateOf(false) }
     var pasteCode by remember { mutableStateOf(false) }
     var voiceRange by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Int?>(null) }
     var adaptMsg by remember { mutableStateOf<String?>(null) }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -167,6 +168,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { vm.duplicateScore(i); adaptMsg = "« ${s.title} » dupliquée : la copie est juste en dessous." }) { Text("⧉ Dupliquer") }
                         TextButton(onClick = { adaptMsg = vm.adaptScoreToFlute(i) }) { Text("🪈 Adapter à ma flûte") }
+                        TextButton(onClick = { deleting = i }) { Text("🗑 Supprimer") }
                     }
                     }
             }
@@ -205,6 +207,17 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         confirmButton = { TextButton(onClick = { noAi = false }) { Text("OK") } },
     )
 
+
+    deleting?.let { di ->
+        val t = scores.getOrNull(di)?.title ?: ""
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Supprimer « $t » ?") },
+            text = { Text("La partition sera retirée de ta bibliothèque. Cette action est définitive.") },
+            confirmButton = { TextButton(onClick = { vm.deleteScore(di); deleting = null }) { Text("Supprimer") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Annuler") } },
+        )
+    }
 
     adaptMsg?.let { msg ->
         AlertDialog(onDismissRequest = { adaptMsg = null }, text = { Text(msg) },

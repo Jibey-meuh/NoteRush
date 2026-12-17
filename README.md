@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.3.1
+- Bouton « 🗑 Supprimer » sur chaque partition de la bibliothèque, avec confirmation.
+
 ## Version 0.3.0
 - Gammes adaptées à ta flûte (Idées pour ma flûte → Gammes) : créateur « Créer ma gamme » (note de départ, 10 types de gammes, 6 exercices : aller-retour, par deux, par trois, tierces, arpèges, notes longues ; 1 ou 2 octaves ; tempo).
 - Vérifie que chaque note existe sur ta flûte (✓ sur les notes de départ possibles, notes manquantes signalées, demi-trous indiqués).
