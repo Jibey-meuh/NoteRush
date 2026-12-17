@@ -42,7 +42,7 @@ import com.noterush.ui.HomeScreen
 import com.noterush.ui.PlayScreen
 import com.noterush.ui.ScoresScreen
 import com.noterush.ui.SettingsScreen
-import com.noterush.ui.TunerScreen
+import com.noterush.ui.WarmupScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: String) {
-    HOME("Accueil", "★"), PLAY("Partitions", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
+    HOME("Accueil", "★"), PLAY("Partitions", "♪"), WARMUP("Voix", "♫"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
 }
 
 @Composable
@@ -127,7 +127,7 @@ private fun App(vm: AppViewModel = viewModel()) {
             } else when (tab) {
                 Tab.HOME -> HomeScreen(vm) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
                 Tab.PLAY -> ScoresScreen(vm) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
-                Tab.TUNER -> TunerScreen(vm)
+                Tab.WARMUP -> WarmupScreen(vm)
                 Tab.FLUTE -> FluteScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm)
             }
