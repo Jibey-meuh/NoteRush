@@ -186,7 +186,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             naming = settings.naming,
             initial = st.fitted.score,
             info = st.fitted.report() + " Vérifiez les notes, corrigez si besoin, puis enregistrez.",
-            onSave = { s -> vm.addScore(s, com.noterush.core.SheetOrigin.IMPORTED); vm.clearImport() },
+            onSave = { s, ly -> vm.addScore(s, com.noterush.core.SheetOrigin.IMPORTED, ly); vm.clearImport() },
             onDelete = null,
             onClose = { vm.clearImport() },
         )
@@ -215,8 +215,9 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             saMidi = flute.saMidi,
             naming = settings.naming,
             initial = textDraft ?: scores.getOrNull(idx) ?: Score("Nouvelle partition", 70, "S R G m P"),
-            onSave = { s ->
-                if (idx < 0) vm.addScore(s) else vm.replaceScore(idx, s)
+            initialLyrics = sheets.getOrNull(idx)?.lyrics,
+            onSave = { s, ly ->
+                if (idx < 0) vm.addScore(s, lyrics = ly) else vm.replaceScore(idx, s, ly)
                 editing = null; textDraft = null
             },
             onDelete = if (idx >= 0) ({ vm.deleteScore(idx); editing = null; textDraft = null }) else null,
@@ -239,11 +240,21 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
 }
 
 @Composable
-private fun ScoreEditor(saMidi: Int, naming: NoteNaming, initial: Score, info: String? = null, onSave: (Score) -> Unit, onDelete: (() -> Unit)?, onClose: () -> Unit) {
+private fun ScoreEditor(
+    saMidi: Int, naming: NoteNaming, initial: Score, info: String? = null, initialLyrics: List<String?>? = null,
+    onSave: (Score, List<String?>) -> Unit, onDelete: (() -> Unit)?, onClose: () -> Unit,
+) {
     var title by remember { mutableStateOf(initial.title) }
     var bpm by remember { mutableStateOf(initial.bpm.toString()) }
-    var text by remember { mutableStateOf(initial.text) }
-    val parsed = runCatching { SargamParser.parse(text) }
+    // Les notes s'écrivent en code simple (C4 D4:0.5 E4/syllabe r), comme à l'import et à l'export
+    var text by remember {
+        val sheet = runCatching { com.noterush.core.Sheet.fromFluteScore(initial, saMidi) }.getOrNull()
+        val withLyrics = sheet?.let { sh ->
+            if (initialLyrics != null && initialLyrics.size == sh.notes.size) sh.copy(notes = sh.notes.mapIndexed { i, n -> n.copy(lyric = initialLyrics[i]) }) else sh
+        }
+        mutableStateOf(withLyrics?.let { com.noterush.core.SimpleCode.format(it).lines().drop(2).joinToString("\n").trim() } ?: "")
+    }
+    val parsed = runCatching { com.noterush.core.SimpleCode.parse(text) }
     val error = parsed.exceptionOrNull()?.message
 
     AlertDialog(
@@ -255,20 +266,23 @@ private fun ScoreEditor(saMidi: Int, naming: NoteNaming, initial: Score, info: S
                 OutlinedTextField(title, { title = it }, label = { Text("Titre") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(bpm, { bpm = it.filter(Char::isDigit) }, label = { Text("Tempo (BPM)") })
                 OutlinedTextField(text, { text = it }, label = { Text("Notes") }, minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth())
-                parsed.getOrNull()?.let { Text("Aperçu : " + NoteNames.preview(it, saMidi, naming, max = 40), style = MaterialTheme.typography.bodyMedium) }
+                parsed.getOrNull()?.let { sh ->
+                    Text("Aperçu : " + NoteNames.preview(sh.relativeTo(saMidi).notes, saMidi, naming, max = 40), style = MaterialTheme.typography.bodyMedium)
+                    if (sh.hasLyrics) Text("Paroles : " + sh.lyricsText(), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(error ?: "✓ Partition valide", color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                 Text(
-                    "Aide : S R G m P D N = " + listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
-                        .joinToString(" ") { NoteNames.pitchName(it, saMidi, naming) } +
-                        " · minuscule r g d n = un demi-ton plus bas (komal) · M = un demi-ton plus haut (tivra) · " +
-                        "S' = aigu · .P = grave · « - » prolonge d'un temps · S:0.5 = demi-temps · _ = silence · | = barre",
+                    "Aide : C D E F G A B = Do Ré Mi Fa Sol La Si, suivis de l'octave (C4 = Do du milieu ; Do4 marche aussi) · " +
+                        "F#4 = dièse, Bb3 = bémol · C4:2 = 2 temps, C4:0.5 = demi-temps · C4/Au = syllabe chantée (lu- = mot coupé) · " +
+                        "r = silence · « - » prolonge d'un temps · | = barre de mesure",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
         confirmButton = {
             TextButton(enabled = error == null, onClick = {
-                onSave(Score(title.ifBlank { "Sans titre" }, bpm.toIntOrNull()?.coerceIn(20, 300) ?: 70, text))
+                val sh = parsed.getOrNull() ?: return@TextButton
+                onSave(sh.relativeTo(saMidi).copy(title = title.ifBlank { "Sans titre" }, bpm = bpm.toIntOrNull()?.coerceIn(20, 300) ?: 70), sh.lyrics)
             }) { Text("Enregistrer") }
         },
         dismissButton = {

@@ -117,16 +117,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Ajoute une partition écrite pour la flûte (éditeur, import, découverte). */
-    fun addScore(s: Score, origin: com.noterush.core.SheetOrigin = com.noterush.core.SheetOrigin.MINE) =
-        setSheets(_sheets.value + com.noterush.core.Sheet.fromFluteScore(s, _flute.value.saMidi, origin = origin))
+    fun addScore(s: Score, origin: com.noterush.core.SheetOrigin = com.noterush.core.SheetOrigin.MINE, lyrics: List<String?>? = null) =
+        setSheets(_sheets.value + com.noterush.core.Sheet.fromFluteScore(s, _flute.value.saMidi, origin = origin).withLyrics(lyrics))
 
     /** Ajoute une partition commune (code simple avec paroles…). Renvoie sa position dans la liste. */
     fun addSheet(sheet: com.noterush.core.Sheet): Int { setSheets(_sheets.value + sheet); return _sheets.value.size - 1 }
 
     /** Remplace la partition [idx] après modification (les favoris et, si possible, les paroles sont gardés). */
-    fun replaceScore(idx: Int, s: Score) {
-        val old = _sheets.value.getOrNull(idx) ?: return addScore(s)
-        setSheets(_sheets.value.toMutableList().also { it[idx] = com.noterush.core.Sheet.updatedFrom(old, s, _flute.value.saMidi) })
+    fun replaceScore(idx: Int, s: Score, lyrics: List<String?>? = null) {
+        val old = _sheets.value.getOrNull(idx) ?: return addScore(s, lyrics = lyrics)
+        setSheets(_sheets.value.toMutableList().also { it[idx] = com.noterush.core.Sheet.updatedFrom(old, s, _flute.value.saMidi).withLyrics(lyrics) })
     }
 
     fun deleteScore(idx: Int) = setSheets(_sheets.value.filterIndexed { j, _ -> j != idx })

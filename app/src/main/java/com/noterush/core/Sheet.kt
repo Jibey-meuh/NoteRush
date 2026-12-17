@@ -61,6 +61,11 @@ data class Sheet(
         return sb.toString().removeSuffix("-")
     }
 
+    /** Remplace les paroles (une syllabe par note). Ignoré si [lyrics] est null ou n'a pas le bon nombre de syllabes. */
+    fun withLyrics(lyrics: List<String?>?): Sheet =
+        if (lyrics == null || lyrics.size != notes.size) this
+        else copy(notes = notes.mapIndexed { i, n -> n.copy(lyric = lyrics[i]?.takeIf { it.isNotBlank() }) })
+
     /** Syllabes, une par note (null = pas de parole), dans l'ordre des notes. */
     val lyrics: List<String?> get() = notes.map { it.lyric?.takeIf { l -> l.isNotBlank() } }
 

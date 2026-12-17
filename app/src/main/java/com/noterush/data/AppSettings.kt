@@ -13,9 +13,9 @@ enum class Accompaniment(val label: String) {
 /** Réglages généraux de l'application (écran "Réglages"). */
 @Serializable
 data class AppSettings(
-    val naming: NoteNaming = NoteNaming.SARGAM,
+    val naming: NoteNaming = NoteNaming.SOLFEGE,
     /** Seconde notation, toujours affichée entre parenthèses à côté de la première (null = aucune). */
-    val secondaryNaming: NoteNaming? = null,
+    val secondaryNaming: NoteNaming? = NoteNaming.LETTERS,
     /** Une couleur par colonne : Sa, Re, Ga, Ma, Pa, Dha, Ni (format 0xAARRGGBB). */
     val laneColors: List<Long> = DEFAULT_COLORS,
     /** Colonnes dont vous avez choisi la couleur. Les autres suivent l'arc-en-ciel : grave = rouge, aigu = violet. */

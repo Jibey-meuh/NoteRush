@@ -12,6 +12,13 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.2.1
+
+- IA réparée : Groq a retiré « llama-3.3-70b-versatile » (août 2026). Texte : « openai/gpt-oss-120b », photos : « qwen/qwen3.8-27b ».
+  Si un modèle est retiré à l'avenir, l'app en choisit seule un autre parmi ceux que Groq propose.
+- Plus de notation sargam : noms des notes en Do Ré Mi ou C D E (les anciens réglages passent en Do Ré Mi).
+  L'éditeur texte des partitions utilise le code simple (C4 D4:0.5 E4/syllabe r), paroles comprises.
+
 ## Version 0.2.0 (étape 2)
 
 - **Bibliothèque commune** : les mêmes partitions se jouent **à la voix** ou **à la flûte** (choix en haut de l'onglet Bibliothèque).

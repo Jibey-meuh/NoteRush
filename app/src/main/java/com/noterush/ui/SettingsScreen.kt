@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.noterush.core.NoteNaming
+import com.noterush.core.offered
 import com.noterush.core.Swara
 import com.noterush.data.AppSettings
 import kotlin.math.roundToInt
@@ -47,14 +48,14 @@ fun SettingsScreen(vm: AppViewModel) {
         Text("Réglages", style = MaterialTheme.typography.headlineSmall)
 
         Text("Nom des notes (partout dans l'app)", style = MaterialTheme.typography.titleMedium)
-        NoteNaming.entries.forEach { n ->
+        NoteNaming.offered.forEach { n ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.updateSettings(s.copy(naming = n)) }) {
                 RadioButton(selected = s.naming == n, onClick = { vm.updateSettings(s.copy(naming = n)) })
                 Text(n.label)
             }
         }
         Text("Seconde notation, entre parenthèses à côté", style = MaterialTheme.typography.titleMedium)
-        (listOf<NoteNaming?>(null) + NoteNaming.entries.filter { it != s.naming }).forEach { n ->
+        (listOf<NoteNaming?>(null) + NoteNaming.offered.filter { it != s.naming }).forEach { n ->
             val pick = { vm.updateSettings(s.copy(secondaryNaming = n)) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pick() }) {
                 RadioButton(selected = (s.secondaryNaming?.takeIf { it != s.naming }) == n, onClick = { pick() })

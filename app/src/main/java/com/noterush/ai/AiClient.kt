@@ -28,7 +28,7 @@ enum class AiProvider(
     val visionModel: String,
     val keyUrl: String,
 ) {
-    GROQ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "https://console.groq.com/keys"),
+    GROQ("Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "https://console.groq.com/keys"),
     GEMINI("Google Gemini", "", "gemini-3.5-flash", "gemini-3.5-flash", "https://aistudio.google.com/apikey"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "", "", "https://openrouter.ai/keys"),
     CUSTOM("Autre (compatible OpenAI)", "", "", "", ""),
@@ -54,7 +54,7 @@ object AiClient {
     fun configFor(s: AppSettings): AiConfig? {
         if (builtInKey.isBlank()) return null
         val p = AiProvider.GROQ
-        return AiConfig(p, builtInKey, p.textModel, p.visionModel, p.baseUrl, builtIn = true)
+        return AiConfig(p, builtInKey, chosenText ?: p.textModel, chosenVision ?: p.visionModel, p.baseUrl, builtIn = true)
     }
 
     fun available(s: AppSettings) = configFor(s) != null
@@ -83,7 +83,7 @@ object AiClient {
         return if (a >= 0 && b > a) s.substring(a, b + 1) else s
     }
 
-    private suspend fun openAi(c: AiConfig, prompt: String, image: String?): String = withContext(Dispatchers.IO) {
+    private suspend fun openAi(c: AiConfig, prompt: String, image: String?, retries: Int = 2): String = withContext(Dispatchers.IO) {
         if (c.baseUrl.isBlank()) throw AiError("Indiquez l'adresse du service dans Réglages › IA.")
         val model = if (image != null) c.visionModel else c.textModel
         if (model.isBlank()) throw AiError("Indiquez le nom du modèle dans Réglages › IA.")
@@ -108,12 +108,56 @@ object AiClient {
 
         var (code, text) = post(c, body(true))
         // Certains modèles refusent le mode JSON : on réessaie sans
-        if (code == 400) { val r = post(c, body(false)); code = r.first; text = r.second }
-        if (code !in 200..299) throw AiError(explain(c, code, text))
+        if (code == 400 && !modelGone(code, text)) { val r = post(c, body(false)); code = r.first; text = r.second }
+        // Modèle retiré par le fournisseur : on en choisit un autre parmi ceux qu'il propose aujourd'hui
+        if (modelGone(code, text) && retries > 0) {
+            val ids = runCatching { listModels(c) }.getOrDefault(emptyList())
+            val other = pickModel(ids, image != null, exclude = model)
+            if (other != null) {
+                if (image != null) chosenVision = other else chosenText = other
+                return@withContext openAi(c.copy(textModel = chosenText ?: c.textModel, visionModel = chosenVision ?: c.visionModel), prompt, image, retries - 1)
+            }
+        }
+        if (code !in 200..299) throw AiError(explain(c, code, text, model))
         val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse { throw AiError("Réponse de l'IA illisible.") }
         root["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
             ?.get("content")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: throw AiError("L'IA n'a rien répondu.")
+    }
+
+    /** Modèles choisis automatiquement pendant cette session, quand ceux prévus ont été retirés. */
+    @Volatile private var chosenText: String? = null
+    @Volatile private var chosenVision: String? = null
+
+    private fun modelGone(code: Int, body: String): Boolean =
+        code == 404 || (code == 400 && Regex("model_(decommissioned|not_found)|does not exist|decommissioned", RegexOption.IGNORE_CASE).containsMatchIn(body))
+
+    /** Liste des modèles proposés par le fournisseur avec cette clé. */
+    private fun listModels(c: AiConfig): List<String> {
+        val conn = (URL("${c.baseUrl}/models").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 30_000
+            setRequestProperty("Authorization", "Bearer ${c.key}")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) return emptyList()
+            val root = json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject
+            root["data"]?.jsonArray?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull } ?: emptyList()
+        } finally { conn.disconnect() }
+    }
+
+    /**
+     * Choisit un modèle de remplacement : pour une photo, un modèle qui voit les images (Qwen, Llama 4, « vision »…) ;
+     * pour du texte, de préférence un gros modèle généraliste. Les modèles audio, de modération ou de synthèse sont écartés.
+     */
+    fun pickModel(ids: List<String>, needsVision: Boolean, exclude: String? = null): String? {
+        val usable = ids.filter { id ->
+            id != exclude && listOf("whisper", "tts", "guard", "safeguard", "orpheus", "playai", "embed", "compound")
+                .none { id.contains(it, ignoreCase = true) }
+        }
+        val prefs = if (needsVision) listOf("qwen3.8", "qwen3.7", "qwen3.6", "vision", "llama-4", "qwen", "gemma")
+        else listOf("gpt-oss-120b", "qwen3.8", "qwen", "llama", "gpt-oss", "kimi", "deepseek", "mistral")
+        for (p in prefs) usable.firstOrNull { it.contains(p, ignoreCase = true) }?.let { return it }
+        return if (needsVision) null else usable.firstOrNull()
     }
 
     private fun post(c: AiConfig, body: String): Pair<Int, String> {
@@ -137,11 +181,11 @@ object AiClient {
         }
     }
 
-    private fun explain(c: AiConfig, code: Int, body: String): String {
+    private fun explain(c: AiConfig, code: Int, body: String, model: String): String {
         val who = if (c.builtIn) "la clé intégrée de l'app" else "votre clé ${c.provider.label}"
         return when (code) {
             401, 403 -> "Clé refusée ($who). Il faut mettre à jour l'app."
-            404 -> "Modèle « ${c.textModel} » introuvable chez ${c.provider.label}. Il faut mettre à jour l'app."
+            404 -> "Modèle « $model » introuvable chez ${c.provider.label}. Il faut mettre à jour l'app."
             413 -> "Photo trop lourde pour ${c.provider.label}. Essayez une photo plus petite ou recadrée."
             429 -> "Limite gratuite de Groq atteinte. Réessayez dans une minute (ou demain si ça dure)."
             else -> "Erreur de ${c.provider.label} (code $code). " + body.take(160)

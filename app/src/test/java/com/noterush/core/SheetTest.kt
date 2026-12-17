@@ -121,4 +121,10 @@ class SheetTest {
         assertNull(Progress.medal(s(40, 99)))
         assertNull(Progress.medal(s(99, 99, fin = false)))
     }
+
+    @Test fun withLyricsReplacesOnlyWhenSizesMatch() {
+        val s = SimpleCode.parse("C4 D4 E4")
+        assertEquals(listOf("Do", "ré", null), s.withLyrics(listOf("Do", "ré", " ")).lyrics)
+        assertEquals(s, s.withLyrics(listOf("x")))
+    }
 }

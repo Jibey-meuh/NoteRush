@@ -47,10 +47,16 @@ object Octave {
 
 /** Façon d'afficher le nom des notes. */
 enum class NoteNaming(val label: String) {
+    /** Ancienne notation de BansuriFlow : n'est plus proposée dans NoteRush (les anciens réglages passent en Do Ré Mi). */
     SARGAM("Sargam (Sa Re Ga)"),
     SOLFEGE("Solfège (Do Ré Mi)"),
-    LETTERS("Lettres (C D E)"),
+    LETTERS("Lettres (C D E)");
+
+    companion object
 }
+
+/** Notations proposées dans l'app (le sargam n'en fait plus partie). */
+val NoteNaming.Companion.offered get() = listOf(NoteNaming.SOLFEGE, NoteNaming.LETTERS)
 
 object NoteNames {
     private val solfege = listOf("Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si")

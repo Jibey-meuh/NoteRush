@@ -16,8 +16,8 @@ android {
         applicationId = "com.noterush"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         // Clé Groq intégrée : lue dans le secret GitHub « GROQ_API_KEY » au moment de la compilation (vide sinon).
         val groqKey = (System.getenv("GROQ_API_KEY") ?: "").trim().replace("\"", "")
         buildConfigField("String", "GROQ_API_KEY", "\"$groqKey\"")
