@@ -107,7 +107,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     val engine = remember(score) { PlayEngine(score.notes.timed(), score.bpm) }
     val scorer = remember(score, settings.difficulty) { PerformanceScorer(engine.notes, settings.toleranceCents, difficulty = settings.difficulty) }
     var playing by remember { mutableStateOf(false) }
-    var waitMode by remember { mutableStateOf(false) }
+    val waitMode = false   // mode attente retiré de NoteRush
     var speed by remember { mutableStateOf(1.0) }
     var recordTake by remember { mutableStateOf(true) }
     var frame by remember { mutableIntStateOf(0) }
@@ -282,13 +282,13 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
             if (fullscreen || landscape) { setFullscreen(false); activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         }
         Box(Modifier.fillMaxSize().background(bc.paper)) {
-            Canvas(Modifier.fillMaxSize().padding(top = 52.dp).then(dragModifier)) {
+            Canvas(Modifier.fillMaxSize().padding(bottom = 52.dp).then(dragModifier)) {
                 frame
                 drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics, voiceTrail, if (voice) liveMidi else null)
             }
-            // Bandeau : sortir, grosse pause, vitesse, métronome, note en cours, points et combo
+            // Bandeau en bas : sortir, grosse pause, début, vitesse, métronome, note en cours, points et combo
             Row(
-                Modifier.fillMaxWidth().height(52.dp).background(bc.bg.copy(alpha = 0.94f)).padding(horizontal = 6.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(52.dp).background(bc.bg.copy(alpha = 0.94f)).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(onClick = {
@@ -305,8 +305,9 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                     Text(if (playing) "❚❚ Pause" else if (engine.finished) "↻ Rejouer" else if (engine.beat > -2.0) "▶ Reprendre" else "▶ Jouer",
                         fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
+                Seg(listOf("⏮ Début"), -1, { playing = false; resetAll() }, Modifier.width(100.dp))
                 Seg(listOf("Normal", "Lent", "Très lent"), listOf(1.0, 0.75, 0.5).indexOf(speed).coerceAtLeast(0),
-                    { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.width(230.dp))
+                    { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.width(210.dp))
                 Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
                     { vm.updateSettings(settings.copy(metronomeOn = !settings.metronomeOn)) }, Modifier.width(120.dp))
                 if (voice) Seg(listOf("🎹"), -1, { playFirstNote() }, Modifier.width(56.dp))
@@ -425,11 +426,8 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         Spacer8()
         Seg(listOf("⤢ Partition en plein écran (paysage)"), -1, { setFullscreen(true) }, Modifier.fillMaxWidth())
         Spacer8()
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
-                { vm.updateSettings(settings.copy(metronomeOn = !settings.metronomeOn)) }, Modifier.weight(1f))
-            Seg(listOf("Mode attente"), if (waitMode) 0 else -1, { waitMode = !waitMode }, Modifier.weight(1f))
-        }
+        Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
+            { vm.updateSettings(settings.copy(metronomeOn = !settings.metronomeOn)) }, Modifier.fillMaxWidth())
         Spacer8()
         Seg(com.noterush.core.Difficulty.entries.map { it.label }, settings.difficulty.ordinal,
             { vm.updateSettings(settings.copy(difficulty = com.noterush.core.Difficulty.entries[it])) }, Modifier.fillMaxWidth())
@@ -604,7 +602,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
     val pr = 0.82f * s                                       // rayon de la pastille
     val top = 22.dp.toPx(); val bottom = size.height - 4.dp.toPx()
 
-    // Cartouche fixe à gauche : clé de sol + chiffrage
+    // Clé de sol + chiffrage : au début de la partition seulement, ils défilent avec elle
     val kc = 7.4f * s / 1191f
     val xk = 6.dp.toPx() + 3.42f * s
     val panelW = xk + 2.2f * s
@@ -775,17 +773,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
         }
     }
 
-    // Cartouche fixe : fond papier, portée, clé de sol, chiffrage
-    drawRect(Color.Black.copy(alpha = 0.12f), Offset(panelW, 0f), Size(5.dp.toPx(), size.height))
-    drawRect(bc.paper, Offset.Zero, Size(panelW, size.height))
-    for (l in 0..4) drawLine(ink.copy(alpha = 0.85f), Offset(0f, y0 + l * s), Offset(panelW, y0 + l * s), 1.3f.dp.toPx() * 0.8f)
-    glyph(clefPath, 6.dp.toPx() - 120 * kc, yb + 1.4f * s - 291 * kc, kc, ink)
+    // Clé de sol et chiffrage, placés juste avant la première note : ils défilent avec la partition
+    val ox = xOf(0.0) - panelW - 4.dp.toPx()
+    if (ox + panelW > 0f && ox < size.width) {
+    glyph(clefPath, ox + 6.dp.toPx() - 120 * kc, yb + 1.4f * s - 291 * kc, kc, ink)
     val tsStyle = TextStyle(color = ink, fontSize = (2.7f * s / density / fontScale).sp, fontFamily = Baloo, fontWeight = FontWeight.Bold)
     val n1 = tm.measure("${settings.beatsPerBar}", tsStyle)
     val n2 = tm.measure("4", tsStyle)
-    val tx = xk + 0.4f * s
+    val tx = ox + xk + 0.4f * s
     drawText(n1, topLeft = Offset(tx, y0 + s - n1.size.height / 2f))
     drawText(n2, topLeft = Offset(tx, y0 + 3 * s - n2.size.height / 2f))
+    }
 
     // Repère rouge
     drawLine(bc.hot, Offset(px, 0f), Offset(px, size.height), 3.dp.toPx())

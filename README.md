@@ -12,6 +12,12 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.2.7
+
+- Écran de jeu en paysage : bandeau de boutons en bas, avec un bouton « ⏮ Début ».
+- La clé de sol et le chiffrage sont au début de la partition et défilent avec elle (portrait et paysage).
+- Mode attente retiré.
+
 ## Version 0.2.6
 
 - Les partitions restent telles qu'elles sont écrites : plus d'adaptation automatique à la flûte (ni à l'import).
