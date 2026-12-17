@@ -18,6 +18,8 @@ data class PlaySession(
     val maxCombo: Int,
     val seconds: Int,
     val finished: Boolean,
+    /** Instrument utilisé : « flute » ou « voice ». */
+    val instrument: String = "flute",
 )
 
 /** Tout l'historique de progression, gardé sur le téléphone. */
@@ -75,9 +77,25 @@ object Progress {
     /** Un morceau est « maîtrisé » quand on l'a joué jusqu'au bout avec 80 % de justesse et de rythme et 90 % des notes. */
     fun mastered(s: PlaySession) = s.finished && s.pitch >= 80 && s.rhythm >= 80 && s.notesOk * 10 >= s.notes * 9
 
-    /** Meilleure séance par morceau. */
+    /** Meilleure séance par morceau et par instrument. */
     fun bestByTitle(d: ProgressData): List<PlaySession> =
-        d.sessions.groupBy { it.title }.map { (_, l) -> l.maxBy { it.points } }.sortedByDescending { it.points }
+        d.sessions.groupBy { it.title to it.instrument }.map { (_, l) -> l.maxBy { it.points } }.sortedByDescending { it.points }
+
+    /** Meilleure séance terminée sur ce morceau avec cet instrument (null = jamais terminé). */
+    fun best(d: ProgressData, title: String, instrument: String): PlaySession? =
+        d.sessions.filter { it.title == title && it.instrument == instrument && it.finished }.maxByOrNull { it.points }
+
+    /**
+     * Médaille d'un morceau (comme dans Chantons) : bronze dès 50 %, argent dès 70 %, or dès 85 %,
+     * en justesse ET en rythme, sur une partie terminée.
+     */
+    fun medal(s: PlaySession?): String? {
+        if (s == null || !s.finished) return null
+        val m = minOf(s.pitch, s.rhythm)
+        return when { m >= 85 -> "🥇"; m >= 70 -> "🥈"; m >= 50 -> "🥉"; else -> null }
+    }
+
+    fun instrumentIcon(instrument: String) = if (instrument == "voice") "🎤" else "🪈"
 
     fun masteredTitles(d: ProgressData) = d.sessions.filter(::mastered).map { it.title }.toSet()
 

@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: String) {
-    HOME("Accueil", "★"), PLAY("Partitions", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
+    HOME("Accueil", "★"), PLAY("Bibliothèque", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
 }
 
 @Composable
@@ -69,9 +69,8 @@ private fun App(vm: AppViewModel = viewModel()) {
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var playingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-    val scores by vm.scores.collectAsStateWithLifecycle()
-
-    val playing = playingIndex?.let { scores.getOrNull(it) }
+    // Partition à jouer, préparée pour l'instrument choisi (voix ou flûte) au moment où on la lance
+    val playing = remember(playingIndex) { playingIndex?.let { vm.playData(it) } }
 
     // Touche retour : depuis un morceau ou un autre onglet, on revient au menu (Partitions).
     // Depuis le menu, il faut 3 appuis rapprochés pour quitter l'application.

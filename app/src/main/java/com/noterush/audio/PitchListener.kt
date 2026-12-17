@@ -26,7 +26,7 @@ object PitchListener {
 
     /** La permission RECORD_AUDIO doit déjà être accordée. */
     @SuppressLint("MissingPermission")
-    fun readings(minRms: () -> Double, onSamples: ((FloatArray) -> Unit)? = null): Flow<PitchReading> = flow {
+    fun readings(minRms: () -> Double, onSamples: ((FloatArray) -> Unit)? = null, minHz: Double = 150.0, maxHz: Double = 3000.0): Flow<PitchReading> = flow {
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
         )
@@ -37,7 +37,7 @@ object PitchListener {
             AudioFormat.ENCODING_PCM_FLOAT,
             maxOf(minBuf, WINDOW * 4 * 4),
         )
-        val yin = Yin(SAMPLE_RATE, WINDOW)
+        val yin = Yin(SAMPLE_RATE, WINDOW, minHz = minHz, maxHz = maxHz)
         val window = FloatArray(WINDOW)
         val hop = FloatArray(HOP)
         try {

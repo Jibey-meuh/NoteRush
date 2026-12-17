@@ -59,7 +59,8 @@ class Storage(context: Context) {
      */
     fun loadSheets(): List<com.noterush.core.Sheet> = load(k("sheets")) {
         val sa = loadFlute().saMidi
-        loadScores().mapIndexed { i, sc -> com.noterush.core.Sheet.fromFluteScore(sc, sa, id = "migr$i") }
+        loadScores().mapIndexed { i, sc -> com.noterush.core.Sheet.fromFluteScore(sc, sa, id = "migr$i") } +
+            com.noterush.core.SungSongs.all
     }
     fun saveSheets(l: List<com.noterush.core.Sheet>) = save(k("sheets"), l)
 

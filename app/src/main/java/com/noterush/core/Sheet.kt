@@ -61,10 +61,45 @@ data class Sheet(
         return sb.toString().removeSuffix("-")
     }
 
+    /** Syllabes, une par note (null = pas de parole), dans l'ordre des notes. */
+    val lyrics: List<String?> get() = notes.map { it.lyric?.takeIf { l -> l.isNotBlank() } }
+
+    /**
+     * Partition jouable par une flûte (notation sargam, relative au Sa) :
+     * telle quelle si toutes les notes ont un doigté, sinon adaptée (transposition, octaves) par [Transposer].
+     */
+    fun toFluteScore(flute: FluteConfig): Score {
+        val sa = flute.saMidi
+        val direct = notes.all { n ->
+            n.midi == null || flute.fingeringFor(Swara.fromSemitone(n.midi - sa), Math.floorDiv(n.midi - sa, 12)) != null
+        }
+        if (direct || pitched.isEmpty()) return relativeTo(sa)
+        return Transposer.fit(toMelody(), flute).score.copy(title = title, bpm = bpm)
+    }
+
+    /** Partition écrite par rapport à [saMidi], sans rien changer aux hauteurs (une note = une note). */
+    fun relativeTo(saMidi: Int): Score = Score(
+        title, bpm,
+        SargamParser.format(notes.map { n ->
+            if (n.midi == null) ScoreNote(null, beats = n.beats)
+            else ScoreNote(Swara.fromSemitone(n.midi - saMidi), Math.floorDiv(n.midi - saMidi, 12), n.beats)
+        }).ifBlank { "_" },
+    )
+
     /** Mélodie sans paroles, pour les outils hérités de BansuriFlow (adaptation à la flûte, export ABC…). */
     fun toMelody(): Melody = Melody(title, bpm, notes.map { MelodyNote(it.midi, it.beats) })
 
     companion object {
+        /** Partition de flûte modifiée → partition commune, en gardant l'identité, les favoris et les paroles de [old]. */
+        fun updatedFrom(old: Sheet, score: Score, saMidi: Int): Sheet {
+            val fresh = fromFluteScore(score, saMidi, id = old.id, origin = old.origin)
+            val keepLyrics = fresh.notes.size == old.notes.size
+            return fresh.copy(
+                favorite = old.favorite,
+                notes = if (keepLyrics) fresh.notes.mapIndexed { i, n -> n.copy(lyric = old.notes[i].lyric) } else fresh.notes,
+            )
+        }
+
         fun newId(): String = "s" + System.currentTimeMillis().toString(36) + (0..9999).random().toString(36)
 
         /** Ancienne partition de flûte (sargam, relative au Sa) → partition commune, à la hauteur réelle. */

@@ -84,7 +84,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
     fun add(score: Score, play: Boolean) {
         val existing = scores.indexOfFirst { it.title == score.title && it.text == score.text }
         if (existing >= 0) { if (play) onPlay(existing) else message = "« ${score.title} » est déjà dans vos partitions."; return }
-        vm.updateScores(scores + score)
+        vm.addScore(score, com.noterush.core.SheetOrigin.IMPORTED)
         message = "« ${score.title} » ajouté à vos partitions ✓"
         if (play) onPlay(scores.size)
     }

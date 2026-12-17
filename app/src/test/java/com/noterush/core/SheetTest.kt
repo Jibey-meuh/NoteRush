@@ -76,4 +76,49 @@ class SheetTest {
         assertEquals(InstrumentKind.FLUTE, flute.kind)
         assertTrue(flute.lowMidi < 64 && flute.highMidi > 64)
     }
+
+    @Test fun builtInSongsParseWithLyrics() {
+        assertEquals(3, SungSongs.all.size)
+        SungSongs.all.forEach { assertTrue(it.title, it.hasLyrics); assertTrue(it.notes.all { n -> n.lyric != null }) }
+        assertTrue(SungSongs.all[0].lyricsText().startsWith("Au clair de la lune mon ami Pierrot"))
+    }
+
+    @Test fun relativeScoreKeepsOneNotePerNote() {
+        val s = SungSongs.all[1]
+        val score = s.relativeTo(Instrument.VIRTUAL_SA)
+        assertEquals(s.notes.size, score.notes.size)
+        assertEquals(s.notes.map { it.midi }, Sheet.fromFluteScore(score, Instrument.VIRTUAL_SA).notes.map { it.midi })
+    }
+
+    @Test fun fluteViewAndEditKeepLyricsAndFavorite() {
+        val flute = FluteConfig()   // bansuri en Mi
+        val sheet = SungSongs.all[0].copy(favorite = true)
+        val score = sheet.toFluteScore(flute)
+        assertEquals(sheet.notes.size, score.notes.size)
+        val edited = Sheet.updatedFrom(sheet, score.copy(title = "Nouveau titre"), flute.saMidi)
+        assertEquals(sheet.id, edited.id)
+        assertTrue(edited.favorite)
+        assertEquals(sheet.lyrics, edited.lyrics)
+        assertEquals("Nouveau titre", edited.title)
+    }
+
+    @Test fun voicePlayConfigRecognisesEveryNoteOfTheRange() {
+        val voice = Instrument.voice(48, 72)
+        val cfg = voice.playConfig()
+        assertEquals(25, cfg.fingerings.size)
+        for (m in 48..72) {
+            val hz = 440.0 * Math.pow(2.0, (m - 69) / 12.0)
+            val match = NoteMatcher.match(hz, cfg, 30)!!
+            assertEquals(m, Instrument.VIRTUAL_SA + match.fingering.semitonesFromSa)
+        }
+    }
+
+    @Test fun medalsNeedPitchAndRhythm() {
+        fun s(p: Int, r: Int, fin: Boolean = true) = PlaySession("2026-12-17", "x", 100, p, r, 10, 10, 5, 3, 60, fin, "voice")
+        assertEquals("🥇", Progress.medal(s(90, 86)))
+        assertEquals("🥈", Progress.medal(s(90, 72)))
+        assertEquals("🥉", Progress.medal(s(55, 99)))
+        assertNull(Progress.medal(s(40, 99)))
+        assertNull(Progress.medal(s(99, 99, fin = false)))
+    }
 }

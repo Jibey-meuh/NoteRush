@@ -51,10 +51,27 @@ data class Instrument(
         return best
     }
 
+    /**
+     * Configuration d'écoute pour le moteur de jeu. Pour la flûte : sa vraie configuration.
+     * Pour la voix (ou un autre instrument) : une « flûte virtuelle » sans trous, avec toutes les notes
+     * chromatiques de la plage, en prenant Do4 (60) comme repère (Sa).
+     */
+    fun playConfig(): FluteConfig = flute ?: FluteConfig(
+        name = name,
+        holeCount = 0,
+        saMidi = VIRTUAL_SA,
+        fingerings = (lowMidi..highMidi).map { m ->
+            Fingering(emptyList(), Swara.fromSemitone(m - VIRTUAL_SA), Math.floorDiv(m - VIRTUAL_SA, 12))
+        },
+    )
+
     /** Partition prête à jouer sur cet instrument (transposée dans sa plage). */
     fun fit(sheet: Sheet): Sheet = sheet.transposed(bestShift(sheet))
 
     companion object {
+        /** Repère (Sa) des instruments sans doigtés : Do4. */
+        const val VIRTUAL_SA = 60
+
         /** Voix par défaut, avant le test de tessiture : de Fa2 à Do6 (toutes les voix). */
         fun voice(lowMidi: Int = 41, highMidi: Int = 84) = Instrument(
             id = "voice", name = "Ma voix", kind = InstrumentKind.VOICE,
@@ -69,4 +86,14 @@ data class Instrument(
             minHz = 150.0, maxHz = 3000.0, flute = config,
         )
     }
+}
+
+/** Tessitures types, pour régler sa voix en un geste (le test de tessiture viendra avec la séance). */
+enum class VoiceRange(val label: String, val low: Int, val high: Int) {
+    BASS("Basse", 40, 64),          // E2–E4
+    BARITONE("Baryton", 43, 67),    // G2–G4
+    TENOR("Ténor", 48, 72),         // C3–C5
+    ALTO("Alto", 53, 77),           // F3–F5
+    MEZZO("Mezzo", 57, 81),         // A3–A5
+    SOPRANO("Soprano", 60, 84),     // C4–C6
 }

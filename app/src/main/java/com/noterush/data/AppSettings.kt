@@ -45,7 +45,14 @@ data class AppSettings(
     val aiProvider: com.noterush.ai.AiProvider = com.noterush.ai.AiProvider.GEMINI,
     /** Adresse du service, pour un fournisseur « compatible OpenAI » au choix. */
     val aiBaseUrl: String = "",
+    /** Instrument choisi pour jouer les partitions : « voice » ou « flute ». */
+    val instrument: String = "flute",
+    /** Tessiture de la voix (notes MIDI), réglée dans la bibliothèque. Par défaut : ténor / alto (Do3–Do5). */
+    val voiceLow: Int = 48,
+    val voiceHigh: Int = 72,
 ) {
+    val voiceSelected: Boolean get() = instrument == "voice"
+
     /** Choisit la couleur d'une colonne (elle ne suit plus l'arc-en-ciel automatique). */
     fun withLaneColor(lane: Int, c: Long) =
         copy(laneColors = laneColors.toMutableList().also { it[lane] = c }, customLanes = customLanes + lane)

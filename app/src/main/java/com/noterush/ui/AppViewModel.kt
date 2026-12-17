@@ -38,6 +38,20 @@ data class LiveState(
     val error: String? = null,
 )
 
+/**
+ * Tout ce qu'il faut pour jouer une partition : la partition adaptée à l'instrument choisi,
+ * la configuration d'écoute (la flûte, ou une « flûte virtuelle » pour la voix) et les paroles.
+ */
+data class PlayData(
+    val score: Score,
+    val config: FluteConfig,
+    val voice: Boolean,
+    /** Une syllabe par note de [score] (null = pas de parole), ou null si la partition n'a pas de paroles. */
+    val lyrics: List<String?>?,
+    val minHz: Double,
+    val maxHz: Double,
+)
+
 /** Où en est un import de partition. */
 sealed interface ImportState {
     data object Idle : ImportState
@@ -62,13 +76,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Enregistre une séance de jeu et renvoie les succès qu'elle vient de débloquer.
      * Les séances trop courtes (moins de 3 notes jouées et 20 s) ne comptent pas.
      */
-    fun recordSession(title: String, s: com.noterush.core.PerformanceScorer.Summary, seconds: Int, finished: Boolean):
+    fun recordSession(title: String, s: com.noterush.core.PerformanceScorer.Summary, seconds: Int, finished: Boolean, instrument: String = "flute"):
         List<com.noterush.core.Achievement> {
         if (s.played < 3 && seconds < 20) return emptyList()
         val today = java.time.LocalDate.now()
         val before = com.noterush.core.Progress.achievements(_progress.value, today).filter { it.unlocked }.map { it.id }.toSet()
         val session = com.noterush.core.PlaySession(today.toString(), title, s.total, s.pitchAvg, s.rhythmAvg,
-            s.played, s.count, s.perfect, s.maxCombo, seconds, finished)
+            s.played, s.count, s.perfect, s.maxCombo, seconds, finished, instrument)
         val p = _progress.value.copy(sessions = (_progress.value.sessions + session).takeLast(3000))
         _progress.value = p; storage.saveProgress(p)
         return com.noterush.core.Progress.achievements(p, today).filter { it.unlocked && it.id !in before }
@@ -88,8 +102,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _extraTunes.value = v; storage.saveExtraTunes(v)
     }
 
-    private val _scores = MutableStateFlow(storage.loadScores())
+    // ---------- Bibliothèque commune (voix et instruments) ----------
+    private val _sheets = MutableStateFlow(storage.loadSheets())
+    /** Partitions communes : hauteur réelle, paroles, favoris. */
+    val sheets: StateFlow<List<com.noterush.core.Sheet>> = _sheets.asStateFlow()
+
+    /** Les mêmes partitions, vues par la flûte (notation sargam, adaptées à ses doigtés). Même ordre que [sheets]. */
+    private val _scores = MutableStateFlow(_sheets.value.map { it.toFluteScore(storage.loadFlute()) })
     val scores: StateFlow<List<Score>> = _scores.asStateFlow()
+
+    private fun setSheets(l: List<com.noterush.core.Sheet>) {
+        _sheets.value = l; storage.saveSheets(l)
+        _scores.value = l.map { it.toFluteScore(_flute.value) }
+    }
+
+    /** Ajoute une partition écrite pour la flûte (éditeur, import, découverte). */
+    fun addScore(s: Score, origin: com.noterush.core.SheetOrigin = com.noterush.core.SheetOrigin.MINE) =
+        setSheets(_sheets.value + com.noterush.core.Sheet.fromFluteScore(s, _flute.value.saMidi, origin = origin))
+
+    /** Ajoute une partition commune (code simple avec paroles…). Renvoie sa position dans la liste. */
+    fun addSheet(sheet: com.noterush.core.Sheet): Int { setSheets(_sheets.value + sheet); return _sheets.value.size - 1 }
+
+    /** Remplace la partition [idx] après modification (les favoris et, si possible, les paroles sont gardés). */
+    fun replaceScore(idx: Int, s: Score) {
+        val old = _sheets.value.getOrNull(idx) ?: return addScore(s)
+        setSheets(_sheets.value.toMutableList().also { it[idx] = com.noterush.core.Sheet.updatedFrom(old, s, _flute.value.saMidi) })
+    }
+
+    fun deleteScore(idx: Int) = setSheets(_sheets.value.filterIndexed { j, _ -> j != idx })
+
+    fun toggleFavorite(idx: Int) = setSheets(_sheets.value.mapIndexed { j, sh -> if (j == idx) sh.copy(favorite = !sh.favorite) else sh })
+
+    /** Instrument choisi dans la bibliothèque (voix ou flûte). */
+    fun currentInstrument(): com.noterush.core.Instrument {
+        val st = _settings.value
+        return if (st.voiceSelected) com.noterush.core.Instrument.voice(st.voiceLow, st.voiceHigh)
+        else com.noterush.core.Instrument.flute(_flute.value)
+    }
+
+    /** Prépare la partition [idx] pour l'instrument choisi. */
+    fun playData(idx: Int): PlayData? {
+        val sheet = _sheets.value.getOrNull(idx) ?: return null
+        val inst = currentInstrument()
+        return if (inst.kind == com.noterush.core.InstrumentKind.FLUTE) {
+            val score = _scores.value.getOrNull(idx) ?: sheet.toFluteScore(_flute.value)
+            val lyrics = sheet.lyrics.takeIf { sheet.hasLyrics && it.size == score.notes.size }
+            PlayData(score, _flute.value, false, lyrics, inst.minHz, inst.maxHz)
+        } else {
+            val fitted = inst.fit(sheet)
+            PlayData(fitted.relativeTo(com.noterush.core.Instrument.VIRTUAL_SA), inst.playConfig(), true,
+                fitted.lyrics.takeIf { sheet.hasLyrics }, inst.minHz, inst.maxHz)
+        }
+    }
 
     private val _settings = MutableStateFlow(storage.loadSettings().also { com.noterush.core.NoteNames.secondary = it.secondaryNaming })
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -114,7 +178,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         storage.profile = id
         _activeProfile.value = id
         _flute.value = storage.loadFlute()
-        _scores.value = storage.loadScores()
+        _sheets.value = storage.loadSheets()
+        _scores.value = _sheets.value.map { it.toFluteScore(_flute.value) }
         _progress.value = storage.loadProgress()
         _extraTunes.value = storage.loadExtraTunes()
         samples.setProfile(id)
@@ -314,23 +379,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var listenJob: Job? = null
     private var smoothedHz: Double? = null
 
-    fun updateFlute(c: FluteConfig) { _flute.value = c; storage.saveFlute(c) }
+    fun updateFlute(c: FluteConfig) {
+        _flute.value = c; storage.saveFlute(c)
+        _scores.value = _sheets.value.map { it.toFluteScore(c) }
+    }
     fun updateSettings(s: AppSettings) {
         com.noterush.core.NoteNames.secondary = s.secondaryNaming
         _settings.value = s; storage.saveSettings(s)
     }
-    fun updateScores(s: List<Score>) { _scores.value = s; storage.saveScores(s) }
 
     fun exportFlute(): String = storage.exportFlute(_flute.value)
     fun importFlute(text: String): Boolean =
         runCatching { updateFlute(storage.importFlute(text)) }.isSuccess
 
-    fun startListening() {
-        if (listenJob?.isActive == true) return
+    /** Configuration utilisée pour reconnaître les notes (null = la flûte). Le jeu à la voix y met sa « flûte virtuelle ». */
+    @Volatile private var listenAs: FluteConfig? = null
+
+    /**
+     * Écoute le micro. [config] : instrument à reconnaître (par défaut la flûte) ;
+     * [minHz]..[maxHz] : plage de fréquences analysée (la voix descend plus bas que la flûte).
+     */
+    fun startListening(config: FluteConfig? = null, minHz: Double = 150.0, maxHz: Double = 3000.0) {
+        if (listenJob?.isActive == true) {
+            if (config === listenAs) return
+            stopListening()
+        }
+        listenAs = config
         listenJob = viewModelScope.launch {
             _live.value = LiveState(listening = true)
             try {
-                PitchListener.readings({ _settings.value.minRms }, { buf -> if (takeOn) synchronized(takeChunks) { if (takeChunks.size < MAX_TAKE_CHUNKS) takeChunks += buf } }).collect { r ->
+                PitchListener.readings({ _settings.value.minRms }, { buf -> if (takeOn) synchronized(takeChunks) { if (takeChunks.size < MAX_TAKE_CHUNKS) takeChunks += buf } }, minHz, maxHz).collect { r ->
                     // Léger lissage pour un affichage stable, remis à zéro si la note change franchement
                     val hz = r.hz?.let { new ->
                         val prev = smoothedHz
@@ -338,7 +416,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         else prev * 0.6 + new * 0.4
                     }
                     smoothedHz = hz
-                    val match = hz?.let { NoteMatcher.match(it, _flute.value, _settings.value.toleranceCents) }
+                    val match = hz?.let { NoteMatcher.match(it, listenAs ?: _flute.value, _settings.value.toleranceCents) }
                     _live.value = LiveState(true, hz, r.rms, match)
                 }
             } catch (e: Exception) {
@@ -350,6 +428,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun stopListening() {
         listenJob?.cancel()
         listenJob = null
+        listenAs = null
         smoothedHz = null
         _live.value = LiveState()
     }

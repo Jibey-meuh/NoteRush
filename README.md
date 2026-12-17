@@ -12,7 +12,18 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
-## État actuel : version 0.1.0 (étape 1)
+## Version 0.2.0 (étape 2)
+
+- **Bibliothèque commune** : les mêmes partitions se jouent **à la voix** ou **à la flûte** (choix en haut de l'onglet Bibliothèque).
+- **Voix** : tessiture réglable (types de voix ou notes extrêmes), partitions transposées automatiquement,
+  écoute du micro élargie vers le grave (65 Hz), aiguille de justesse en direct.
+- **Paroles** : syllabe sous chaque note de la partition qui défile, et ligne de karaoké avec la syllabe à chanter en couleur.
+  Trois chansons du domaine public fournies avec paroles (Au clair de la lune, Frère Jacques, Ah ! vous dirai-je maman).
+- **Favoris** (☆ / ★) et filtre « Favorites ».
+- **Records et médailles par partition et par instrument** (🥉 50 %, 🥈 70 %, 🥇 85 % en justesse et en rythme).
+- **Coller un code simple** avec paroles ; l'export en code simple garde les paroles.
+
+## Version 0.1.0 (étape 1)
 
 - Toute l'application BansuriFlow 0.12.1, renommée NoteRush, avec sa direction artistique
   (palette ocre et aubergine, polices Baloo 2 et Mukta, notes colorées en arc-en-ciel).

@@ -182,7 +182,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         if (bests.isNotEmpty()) Card("Mes records") {
             bests.take(8).forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text((if (s.title in mastered) "🎓 " else "") + s.title, color = bc.ink, modifier = Modifier.weight(1f), maxLines = 1)
+                    Text(Progress.instrumentIcon(s.instrument) + " " + (if (s.title in mastered) "🎓 " else "") + s.title, color = bc.ink, modifier = Modifier.weight(1f), maxLines = 1)
                     Text("${s.points} pts · ${Progress.accuracy(s)} %", fontWeight = FontWeight.Bold, color = bc.num)
                 }
             }

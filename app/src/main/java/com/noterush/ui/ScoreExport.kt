@@ -33,8 +33,8 @@ object ScoreExport {
     private fun safeName(t: String) = t.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifBlank { "partition" }.take(60)
 
     /** Texte en lettres internationales (C4 D4 E4…), lisible par n'importe quel musicien et réimportable. */
-    fun appText(score: Score, flute: FluteConfig, settings: AppSettings) =
-        com.noterush.core.SimpleCode.format(com.noterush.core.Sheet.fromFluteScore(score, flute.saMidi), settings.beatsPerBar)
+    fun appText(score: Score, flute: FluteConfig, settings: AppSettings, sheet: com.noterush.core.Sheet? = null) =
+        com.noterush.core.SimpleCode.format(sheet ?: com.noterush.core.Sheet.fromFluteScore(score, flute.saMidi), settings.beatsPerBar)
 
     fun abc(score: Score, flute: FluteConfig, settings: AppSettings) =
         SheetMusic.toAbc(score, flute.saMidi, settings.beatsPerBar, "Pour bansuri en " + NoteNames.western(flute.saMidi, com.noterush.core.NoteNaming.LETTERS).trimEnd { it.isDigit() || it == '-' })

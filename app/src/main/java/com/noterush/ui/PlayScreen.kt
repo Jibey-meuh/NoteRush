@@ -88,8 +88,11 @@ private const val PLAYHEAD = 0.28f   // position du repère rouge (28 % de la la
  * brille d'autant plus qu'elle est bien jouée, et les réussites d'affilée font des combos.
  */
 @Composable
-fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
-    val flute by vm.flute.collectAsStateWithLifecycle()
+fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
+    val score = data.score
+    val flute = data.config
+    val voice = data.voice
+    val lyrics = data.lyrics
     val settings by vm.settings.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
     val takeSeconds by vm.takeSeconds.collectAsStateWithLifecycle()
@@ -144,7 +147,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     fun saveSession(finished: Boolean) {
         if (recorded || playSeconds < 1.0) return
         recorded = true
-        newAchievements.addAll(vm.recordSession(score.title, scorer.summary(), playSeconds.toInt(), finished))
+        newAchievements.addAll(vm.recordSession(score.title, scorer.summary(), playSeconds.toInt(), finished, if (voice) "voice" else "flute"))
     }
 
     fun resetAll() {
@@ -154,7 +157,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     }
 
     DisposableEffect(Unit) {
-        vm.startListening()
+        vm.startListening(data.config, data.minHz, data.maxHz)
         vm.audio.start()
         onDispose { saveSession(false); vm.setTakeRecording(false); vm.stopListening(); vm.audio.stop() }
     }
@@ -257,7 +260,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().background(bc.paper)) {
             Canvas(Modifier.fillMaxSize().padding(top = 52.dp).then(dragModifier)) {
                 frame
-                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects)
+                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics)
             }
             // Bandeau : sortir, grosse pause, vitesse, métronome, note en cours, points et combo
             Row(
@@ -285,7 +288,8 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 val sw = nowNote?.note?.swara
                 Text(
                     (sw?.let { NoteNames.display(it, nowNote?.note?.octave ?: 0, flute.saMidi, settings.naming) } ?: "") +
-                        (nowFing?.let { " · " + holesLabel(it.holes) + if (nowApprox) " ≈" else "" } ?: ""),
+                        (if (voice) (lyrics?.getOrNull(shownIdx)?.let { " · « $it »" } ?: "")
+                        else nowFing?.let { " · " + holesLabel(it.holes) + if (nowApprox) " ≈" else "" } ?: ""),
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = bc.ink, maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -309,8 +313,9 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
             }
         }
 
-        // Flûte dessinée : trous à boucher pour la note en cours
-        FluteDrawing(nowFing?.holes ?: List(flute.holeCount) { HoleState.OPEN }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        // Flûte dessinée : trous à boucher pour la note en cours (pas pour la voix)
+        if (!voice) FluteDrawing(nowFing?.holes ?: List(flute.holeCount) { HoleState.OPEN }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        else VoiceMeter(live.match?.cents, live.hz != null, Modifier.fillMaxWidth().padding(vertical = 6.dp))
 
         // Note en cours
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.heightIn(min = 56.dp)) {
@@ -319,7 +324,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 Text(NoteNames.display(sw, nowNote.note.octave, flute.saMidi, settings.naming),
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = bc.ink)
                 Text(
-                    (if (curIdx < 0) "Première note : " else "") + (nowFing?.let { holesLabel(it.holes) + (if (it.breath == Breath.STRONG) " · souffle fort" else "") +
+                    (if (curIdx < 0) "Première note : " else "") + (if (voice) "à chanter" else nowFing?.let { holesLabel(it.holes) + (if (it.breath == Breath.STRONG) " · souffle fort" else "") +
                         (if (nowApprox) " · ≈ note la plus proche" else "") } ?: "pas de doigté configuré"),
                     fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = bc.ink, modifier = Modifier.padding(bottom = 8.dp),
                 )
@@ -340,7 +345,11 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
         }
 
         // Carte « Ensuite »
-        NextCard(nextNote?.note, flute, settings, Modifier.padding(top = 6.dp))
+        NextCard(nextNote?.note, flute, settings, Modifier.padding(top = 6.dp), voice,
+            nextNote?.let { nn -> lyrics?.getOrNull(engine.notes.indexOf(nn)) })
+
+        // Paroles façon karaoké : la ligne en cours, la syllabe à chanter en couleur
+        if (lyrics != null) KaraokeLine(lyrics, shownIdx, Modifier.fillMaxWidth().padding(top = 8.dp))
 
         // Partition qui défile
         Box(
@@ -354,7 +363,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 },
             ) {
                 frame
-                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects)
+                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects, voice, lyrics)
             }
         }
 
@@ -466,7 +475,7 @@ internal fun holesBadge(holes: List<HoleState>): Pair<String, Int> {
 
 @Composable
 private fun NextCard(note: com.noterush.core.ScoreNote?, flute: com.noterush.core.FluteConfig,
-                     settings: com.noterush.data.AppSettings, modifier: Modifier) {
+                     settings: com.noterush.data.AppSettings, modifier: Modifier, voice: Boolean = false, lyric: String? = null) {
     val bc = LocalNoteRush.current
     val sw = note?.swara
     val bg = if (sw != null) noteColor(sw, note.octave, settings) else bc.track
@@ -477,6 +486,12 @@ private fun NextCard(note: com.noterush.core.ScoreNote?, flute: com.noterush.cor
     ) {
         Text("Ensuite", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (sw != null) ink else bc.ink, modifier = Modifier.width(64.dp))
         if (sw == null) { Text("Fin : laissez sonner", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.ink); return@Row }
+        if (voice) {
+            Text("🎤", fontSize = 30.sp)
+            Text(NoteNames.display(sw, note.octave, flute.saMidi, settings.naming) + (lyric?.let { "  « $it »" } ?: ""),
+                fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = ink, modifier = Modifier.weight(1f), maxLines = 1)
+            return@Row
+        }
         val f = flute.nearestFingering(sw, note.octave)
         val approx = flute.fingeringFor(sw, note.octave) == null
         Text((f?.let { holesBadge(it.holes).first } ?: "–") + if (approx) "≈" else "", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 36.sp, color = ink)
@@ -526,6 +541,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
     nowNanos: Long,
     popups: List<Popup>,
     noteRects: ArrayList<Pair<Rect, Int>>,
+    voice: Boolean = false,
+    lyrics: List<String?>? = null,
 ) {
     noteRects.clear()
     val ink = bc.ink
@@ -654,11 +671,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
             val ks = 2.4f * s / 954f
             glyph(sharpPath, cx - pr - 0.3f * s - 365 * ks, cy + 198 * ks, ks, ink)
         }
-        // Pastille : nombre de trous bouchés, couleur du dernier trou bouché
-        val f = flute.nearestFingering(sw, tn.note.octave)
-        val approx = flute.fingeringFor(sw, tn.note.octave) == null
-        val (txt, last) = f?.let { holesBadge(it.holes) } ?: ("–" to -1)
-        val bcol = if (last >= 0) holeColor(last) else Color(0xFF9AA0A6)
+        // Pastille : nombre de trous bouchés, couleur du dernier trou bouché.
+        // Pour la voix : le nom de la note, dans la couleur de la note.
+        val f = if (voice) null else flute.nearestFingering(sw, tn.note.octave)
+        val approx = !voice && flute.fingeringFor(sw, tn.note.octave) == null
+        val (txt, last) = if (voice) ("" to -1) else f?.let { holesBadge(it.holes) } ?: ("–" to -1)
+        val bcol = if (voice) noteColor(sw, tn.note.octave, settings) else if (last >= 0) holeColor(last) else Color(0xFF9AA0A6)
         val res = scorer.result(i)
         if (res != null && res.grade != Grade.MISS) {
             drawCircle(bcol.copy(alpha = 0.25f + 0.35f * res.quality.toFloat()), pr * (1.3f + 0.4f * res.quality.toFloat()), Offset(cx, cy))
@@ -679,6 +697,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
         val name = NoteNames.pitchName(sw, flute.saMidi, settings.naming)
         val nl = tm.measure(name, TextStyle(color = Color(0xFF2D0F2A), fontSize = 12.sp, fontFamily = Baloo, fontWeight = FontWeight.Bold))
         if (xOf(tn.endBeat) - x0 > nl.size.width + 4) drawText(nl, topLeft = Offset(x0 + 4.dp.toPx(), bottom - nl.size.height - 1.dp.toPx()))
+        // Parole : la syllabe juste au-dessus du nom de la note
+        lyrics?.getOrNull(i)?.let { syl ->
+            val ll = tm.measure(syl, TextStyle(color = ink, fontSize = 15.sp, fontFamily = Mukta, fontWeight = if (i == cur) FontWeight.Bold else FontWeight.SemiBold))
+            drawText(ll, topLeft = Offset(x0 + 4.dp.toPx(), bottom - nl.size.height - ll.size.height - 2.dp.toPx()))
+        }
     }
 
     // Cartouche fixe : fond papier, portée, clé de sol, chiffrage
@@ -710,4 +733,66 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
         drawRoundRect(bc.paper.copy(alpha = 0.85f * a), Offset(px + 8.dp.toPx(), y - 2), Size(l.size.width + 10.dp.toPx(), l.size.height + 4f), CornerRadius(10.dp.toPx()))
         drawText(l, topLeft = Offset(px + 13.dp.toPx(), y))
     }
+}
+
+
+/** Justesse de la voix en direct : une aiguille de -50 à +50 cents, verte quand c'est juste. */
+@Composable
+private fun VoiceMeter(cents: Int?, hearing: Boolean, modifier: Modifier) {
+    val bc = LocalNoteRush.current
+    val ok = cents != null && kotlin.math.abs(cents) <= 15
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+            val mid = size.width / 2
+            drawRoundRect(bc.track, Offset(0f, size.height * 0.35f), Size(size.width, size.height * 0.3f), CornerRadius(12f))
+            drawRoundRect(Color(0xFF43A047).copy(alpha = 0.45f), Offset(mid - size.width * 0.15f, size.height * 0.35f),
+                Size(size.width * 0.3f, size.height * 0.3f), CornerRadius(12f))
+            drawLine(bc.ink.copy(alpha = 0.6f), Offset(mid, 0f), Offset(mid, size.height), 2.dp.toPx())
+            if (cents != null) {
+                val x = mid + (cents.coerceIn(-50, 50) / 50f) * mid * 0.95f
+                drawCircle(if (ok) Color(0xFF2E7D32) else bc.hot, size.height * 0.42f, Offset(x, size.height / 2))
+            }
+        }
+        Text(
+            when {
+                cents != null && ok -> "🎤 Juste !"
+                cents != null && cents < 0 -> "🎤 Un peu trop bas"
+                cents != null -> "🎤 Un peu trop haut"
+                hearing -> "🎤 Je vous entends, cherchez la note"
+                else -> "🎤 Chantez !"
+            },
+            fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = bc.ink,
+        )
+    }
+}
+
+/**
+ * Ligne de paroles façon karaoké : les syllabes autour de la note en cours,
+ * celle à chanter en couleur et en gras. Une syllabe qui finit par « - » se colle à la suivante.
+ */
+@Composable
+private fun KaraokeLine(lyrics: List<String?>, current: Int, modifier: Modifier) {
+    val bc = LocalNoteRush.current
+    if (lyrics.all { it == null }) return
+    // Début de la ligne : on recule jusqu'à 6 syllabes avant, fin : jusqu'à 10 après
+    val from = (current - 6).coerceAtLeast(0)
+    val to = (current + 10).coerceAtMost(lyrics.size - 1)
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        for (i in from..to) {
+            val syl = lyrics[i] ?: continue
+            val glued = syl.endsWith("-")
+            val shown = if (glued) syl.dropLast(1) else syl
+            val style = when {
+                i == current -> androidx.compose.ui.text.SpanStyle(color = bc.hot, fontWeight = FontWeight.Bold)
+                i < current -> androidx.compose.ui.text.SpanStyle(color = bc.ink.copy(alpha = 0.55f))
+                else -> androidx.compose.ui.text.SpanStyle(color = bc.ink)
+            }
+            pushStyle(style); append(shown); pop()
+            if (!glued) append(' ')
+        }
+    }
+    Text(
+        text, fontFamily = Mukta, fontSize = 24.sp, maxLines = 2,
+        modifier = modifier.background(bc.cell, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }

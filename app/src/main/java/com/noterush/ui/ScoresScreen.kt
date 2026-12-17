@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -50,6 +50,8 @@ import com.noterush.core.Score
 @Composable
 fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val scores by vm.scores.collectAsStateWithLifecycle()
+    val sheets by vm.sheets.collectAsStateWithLifecycle()
+    val progress by vm.progress.collectAsStateWithLifecycle()
     val flute by vm.flute.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Int?>(null) }
@@ -64,6 +66,9 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     if (fromSound) AudioScoreDialog(vm, onClose = { fromSound = false })
     var noAi by remember { mutableStateOf(false) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var onlyFavorites by remember { mutableStateOf(false) }
+    var pasteCode by remember { mutableStateOf(false) }
+    var voiceRange by remember { mutableStateOf(false) }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importFile(it) }
@@ -86,7 +91,19 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Text("Partitions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+            Text("Bibliothèque", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+            // Instrument : les mêmes partitions se jouent à la voix ou à la flûte
+            Text("Jouer avec", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            Seg(listOf("🎤 Ma voix", "🪈 " + flute.name), if (settings.voiceSelected) 0 else 1, {
+                vm.updateSettings(settings.copy(instrument = if (it == 0) "voice" else "flute"))
+            }, Modifier.fillMaxWidth())
+            if (settings.voiceSelected) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Tessiture : " + NoteNames.western(settings.voiceLow, settings.naming.takeIf { it != NoteNaming.SARGAM } ?: NoteNaming.SOLFEGE) +
+                    " à " + NoteNames.western(settings.voiceHigh, settings.naming.takeIf { it != NoteNaming.SARGAM } ?: NoteNaming.SOLFEGE),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { voiceRange = true }) { Text("Changer") }
+            }
+            Seg(listOf("Toutes", "★ Favorites"), if (onlyFavorites) 1 else 0, { onlyFavorites = it == 1 }, Modifier.fillMaxWidth())
             Button(onClick = { composing = -1 }) { Text("+ Composer une partition") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { discover = 0 }) { Text("✨ Idées pour ma flûte") }
@@ -108,16 +125,35 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                 }
             }
             OutlinedButton(onClick = { fromSound = true }) { Text("🎤 Depuis un enregistrement sonore") }
+            OutlinedButton(onClick = { pasteCode = true }) { Text("📋 Coller un code simple (avec paroles)") }
             Text(
-                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte en lettres (C4 D4:0.5 E4 r…). La partition est adaptée " +
-                    "automatiquement à la tonalité et aux notes de votre flûte.",
+                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte en lettres (C4 D4:0.5 E4 r…). Chaque partition " +
+                    "est adaptée automatiquement à l'instrument choisi : à votre tessiture pour la voix, aux notes de votre flûte sinon.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        itemsIndexed(scores) { i, s ->
+        val shown = scores.indices.filter { !onlyFavorites || sheets.getOrNull(it)?.favorite == true }
+        if (shown.isEmpty() && onlyFavorites) item {
+            Text("Aucune partition favorite pour l'instant. Touchez ☆ sur une partition pour l'ajouter ici.", style = MaterialTheme.typography.bodyMedium)
+        }
+        items(shown, key = { sheets.getOrNull(it)?.id ?: it.toString() }) { i ->
+            val s = scores[i]
+            val sheet = sheets.getOrNull(i)
+            val instrument = if (settings.voiceSelected) "voice" else "flute"
+            val best = com.noterush.core.Progress.best(progress, s.title, instrument)
             Card(Modifier.fillMaxWidth().clickable { onPlay(i) }) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(s.title, style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(s.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        com.noterush.core.Progress.medal(best)?.let { Text(it, style = MaterialTheme.typography.titleLarge) }
+                        TextButton(onClick = { vm.toggleFavorite(i) }) {
+                            Text(if (sheet?.favorite == true) "★" else "☆", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    if (sheet?.hasLyrics == true) Text("🎤 " + sheet.lyricsText().take(60) + if (sheet.lyricsText().length > 60) "…" else "",
+                        style = MaterialTheme.typography.bodySmall)
+                    best?.let { Text("Record ${com.noterush.core.Progress.instrumentIcon(instrument)} : ${it.points} pts · justesse ${it.pitch} % · rythme ${it.rhythm} %",
+                        style = MaterialTheme.typography.bodySmall) }
                     runCatching { s.notes }.getOrNull()?.let { notes ->
                         Text(NoteNames.preview(notes, flute.saMidi, settings.naming), style = MaterialTheme.typography.bodyMedium)
                     }
@@ -150,7 +186,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             naming = settings.naming,
             initial = st.fitted.score,
             info = st.fitted.report() + " Vérifiez les notes, corrigez si besoin, puis enregistrez.",
-            onSave = { s -> vm.updateScores(scores + s); vm.clearImport() },
+            onSave = { s -> vm.addScore(s, com.noterush.core.SheetOrigin.IMPORTED); vm.clearImport() },
             onDelete = null,
             onClose = { vm.clearImport() },
         )
@@ -164,8 +200,13 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     )
 
 
+    if (pasteCode) PasteCodeDialog(onAdd = { sh -> vm.addSheet(sh); pasteCode = false }, onClose = { pasteCode = false })
+    if (voiceRange) VoiceRangeDialog(settings.voiceLow, settings.voiceHigh, settings.naming, onPick = { lo, hi ->
+        vm.updateSettings(settings.copy(voiceLow = lo, voiceHigh = hi)); voiceRange = false
+    }, onClose = { voiceRange = false })
+
     exporting?.let { idx ->
-        scores.getOrNull(idx)?.let { sc -> ExportDialog(sc, flute, settings) { exporting = null } }
+        scores.getOrNull(idx)?.let { sc -> ExportDialog(sc, flute, settings, sheets.getOrNull(idx)) { exporting = null } }
     }
     discover?.let { t -> DiscoverDialog(vm, t, onPlay = { i -> discover = null; onPlay(i) }, onClose = { discover = null }) }
 
@@ -175,10 +216,10 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             naming = settings.naming,
             initial = textDraft ?: scores.getOrNull(idx) ?: Score("Nouvelle partition", 70, "S R G m P"),
             onSave = { s ->
-                vm.updateScores(if (idx < 0) scores + s else scores.toMutableList().also { it[idx] = s })
+                if (idx < 0) vm.addScore(s) else vm.replaceScore(idx, s)
                 editing = null; textDraft = null
             },
-            onDelete = if (idx >= 0) ({ vm.updateScores(scores.filterIndexed { j, _ -> j != idx }); editing = null; textDraft = null }) else null,
+            onDelete = if (idx >= 0) ({ vm.deleteScore(idx); editing = null; textDraft = null }) else null,
             onClose = { editing = null; textDraft = null },
         )
     }
@@ -187,10 +228,10 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             vm = vm,
             initial = scores.getOrNull(idx) ?: Score("Ma partition", 80, ""),
             onSave = { s ->
-                vm.updateScores(if (idx < 0) scores + s else scores.toMutableList().also { it[idx] = s })
+                if (idx < 0) vm.addScore(s) else vm.replaceScore(idx, s)
                 composing = null
             },
-            onDelete = if (idx >= 0) ({ vm.updateScores(scores.filterIndexed { j, _ -> j != idx }); composing = null }) else null,
+            onDelete = if (idx >= 0) ({ vm.deleteScore(idx); composing = null }) else null,
             onOpenText = { s -> textDraft = s; editing = idx; composing = null },
             onClose = { composing = null },
         )
@@ -275,6 +316,7 @@ private fun ExportDialog(
     score: com.noterush.core.Score,
     flute: com.noterush.core.FluteConfig,
     settings: com.noterush.data.AppSettings,
+    sheet: com.noterush.core.Sheet?,
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -296,9 +338,9 @@ private fun ExportDialog(
                 Text("Choisissez le format, puis l'application où l'envoyer (mail, Drive, WhatsApp, impression…).",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
-                    val t = ScoreExport.appText(score, flute, settings)
+                    val t = ScoreExport.appText(score, flute, settings, sheet)
                     ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "txt"), "text/plain", score.title, t)
-                } }) { Text("Texte (lettres C D E)") }
+                } }) { Text(if (sheet?.hasLyrics == true) "Code simple (lettres C D E + paroles)" else "Code simple (lettres C D E)") }
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
                     val t = ScoreExport.abc(score, flute, settings)
                     ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "abc"), "text/plain", score.title, t)
@@ -316,5 +358,72 @@ private fun ExportDialog(
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Fermer") } },
+    )
+}
+
+
+/** Coller une partition en code simple (C4/Au C4/clair…), paroles comprises. */
+@Composable
+private fun PasteCodeDialog(onAdd: (com.noterush.core.Sheet) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Coller un code simple") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Exemple :\n# Au clair de la lune\n# 100 BPM\nC4/Au C4/clair C4/de D4/la | E4:2/lu- D4:2/ne",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("Note (C4 = Do du milieu), « :2 » = durée en temps, « /syllabe » = parole, « r » = silence.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(text, { text = it; error = null }, Modifier.fillMaxWidth(), minLines = 5, label = { Text("Code") })
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching { com.noterush.core.SimpleCode.parse(text, "Ma partition", origin = com.noterush.core.SheetOrigin.IMPORTED) }
+                    .onSuccess(onAdd).onFailure { error = it.message ?: "Code illisible" }
+            }) { Text("Ajouter") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } },
+    )
+}
+
+/** Réglage de la tessiture : un type de voix en un geste, ou note la plus grave / la plus aiguë à la main. */
+@Composable
+private fun VoiceRangeDialog(low: Int, high: Int, naming: NoteNaming, onPick: (Int, Int) -> Unit, onClose: () -> Unit) {
+    var lo by remember { mutableStateOf(low) }
+    var hi by remember { mutableStateOf(high) }
+    val nm = if (naming == NoteNaming.SARGAM) NoteNaming.SOLFEGE else naming
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Ma tessiture") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Choisissez votre type de voix, ou réglez votre note la plus grave et la plus aiguë. " +
+                    "Les partitions seront transposées pour tomber dans cette zone.", style = MaterialTheme.typography.bodySmall)
+                com.noterush.core.VoiceRange.entries.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { v ->
+                            OutlinedButton(onClick = { lo = v.low; hi = v.high }, modifier = Modifier.weight(1f),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(v.label) }
+                        }
+                    }
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Plus grave : " + NoteNames.western(lo, nm), modifier = Modifier.weight(1f))
+                    TextButton(onClick = { lo = (lo - 1).coerceAtLeast(28) }) { Text("−") }
+                    TextButton(onClick = { lo = (lo + 1).coerceAtMost(hi - 12) }) { Text("+") }
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Plus aiguë : " + NoteNames.western(hi, nm), modifier = Modifier.weight(1f))
+                    TextButton(onClick = { hi = (hi - 1).coerceAtLeast(lo + 12) }) { Text("−") }
+                    TextButton(onClick = { hi = (hi + 1).coerceAtMost(96) }) { Text("+") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(lo, hi) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } },
     )
 }
