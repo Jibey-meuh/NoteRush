@@ -1,0 +1,83 @@
+# NoteRush
+
+Application Android gratuite et open source (licence GNU GPL v3) pour **apprendre à chanter et à jouer
+d'un instrument comme dans un jeu vidéo** : la partition défile en couleurs, le micro écoute,
+chaque note juste et en rythme rapporte des points, des combos et des succès.
+
+NoteRush réunit deux applications existantes du même auteur :
+
+- **BansuriFlow** : flûte personnalisée (tonalité, doigtés, étalonnage trou par trou), partition qui défile,
+  points et combos, progression, éditeur visuel de partition, imports (MIDI, MusicXML, ABC, photo lue par IA).
+  C'est la base du code et de la direction artistique.
+- **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
+  séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
+
+## État actuel : version 0.1.0 (étape 1)
+
+- Toute l'application BansuriFlow 0.12.1, renommée NoteRush, avec sa direction artistique
+  (palette ocre et aubergine, polices Baloo 2 et Mukta, notes colorées en arc-en-ciel).
+- **Nouveau modèle de partition commun** à la voix et aux instruments (`core/Sheet.kt`) : chaque note garde
+  sa hauteur réelle et sa syllabe de paroles. Chaque instrument l'adapte à sa plage au moment de jouer.
+- **Instruments** (`core/Instrument.kt`) : la voix et la flûte personnalisée, chacun avec sa plage de notes
+  et sa plage d'écoute du micro. D'autres instruments (une note à la fois) pourront être ajoutés.
+- **Code simple** (`SimpleCode`) : import et export des partitions en texte, avec les noms de notes
+  internationaux et les paroles.
+
+## Le code simple
+
+```
+# Au clair de la lune
+# 90 BPM
+C4/Au C4/clair C4/de D4/la | E4:2/lu- D4:2/ne |
+```
+
+| Écrire | Signifie |
+|---|---|
+| `C4`, `F#4`, `Bb3` | note (C4 = Do du milieu du piano) ; `Do4`, `Ré4`… sont aussi acceptés |
+| `C4:2`, `C4:0.5` | durée en temps (sans durée : 1 temps) |
+| `C4/Au` | syllabe chantée sur la note ; `lu-` = le mot continue sur la note suivante |
+| `/c'est_à` | `_` = espace dans une syllabe |
+| `r`, `r:2` | silence |
+| `-` | prolonge la note précédente d'un temps |
+| `\|` | barre de mesure (juste visuelle) |
+| `# ...` | commentaire ; le premier donne le titre, `# 90 BPM` le tempo |
+
+## Installer l'application sur votre téléphone (sans ordinateur)
+
+L'application est construite automatiquement par GitHub à chaque modification du code.
+
+1. Sur le téléphone, ouvrez ce lien dans Chrome :
+   **https://github.com/Jibey-meuh/NoteRush/releases/download/derniere-version/NoteRush.apk**
+   (ou : page du dépôt › *Releases* › « NoteRush – dernière version » › `NoteRush.apk`).
+2. Si Chrome prévient que ce type de fichier peut être dangereux : **Télécharger quand même**.
+3. Touchez **Ouvrir**, autorisez l'installation depuis cette source si Android le demande, puis **Installer**.
+   Si Play Protect affiche « Application inconnue » : **Plus de détails › Installer quand même**.
+4. Ouvrez **NoteRush** et acceptez l'accès au micro (le son n'est ni enregistré ni envoyé).
+
+NoteRush s'installe à côté de BansuriFlow et de Chantons, sans les remplacer.
+
+## IA (lecture de photos de partitions)
+
+La clé Groq n'est jamais écrite dans le code. Elle est lue à la compilation dans le secret GitHub
+`GROQ_API_KEY` du dépôt (*Settings › Secrets and variables › Actions*). Sans ce secret, l'application
+fonctionne, mais l'IA demande une clé dans les réglages.
+
+## Organisation du code
+
+```
+app/src/main/java/com/noterush/
+  core/    logique pure, testée : partitions communes (Sheet, SimpleCode), instruments (Instrument),
+           flûte et doigtés (FluteConfig), détection de hauteur (Yin), points (Scoring),
+           progression (Progress), moteur de jeu (PlayEngine), imports (MIDI, MusicXML, ABC)
+  audio/   micro, décodage de fichiers audio, sons
+  ai/      client IA (Groq)
+  data/    sauvegarde locale (Storage) et réglages (AppSettings)
+  ui/      écrans Jetpack Compose
+app/src/test/  tests automatiques de la logique
+```
+
+Tests : `./gradlew test`
+
+## Licence
+
+GNU GPL v3 (voir `LICENSE`). Les deux applications d'origine sont sous la même licence.

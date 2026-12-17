@@ -1,0 +1,358 @@
+package com.noterush.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.noterush.audio.PitchListener
+import com.noterush.core.FluteConfig
+import com.noterush.core.MatchedNote
+import com.noterush.core.NoteMatcher
+import com.noterush.core.Score
+import com.noterush.data.AppSettings
+import com.noterush.data.Storage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import com.noterush.ai.GeminiClient
+import com.noterush.core.AiScoreParser
+import com.noterush.core.FittedScore
+import com.noterush.core.ScoreImporter
+import com.noterush.core.Transposer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+/** Ce que le micro entend en ce moment. */
+data class LiveState(
+    val listening: Boolean = false,
+    val hz: Double? = null,
+    val rms: Double = 0.0,
+    val match: MatchedNote? = null,
+    val error: String? = null,
+)
+
+/** Où en est un import de partition. */
+sealed interface ImportState {
+    data object Idle : ImportState
+    data class Busy(val message: String) : ImportState
+    data class Ready(val fitted: FittedScore) : ImportState
+    data class Failed(val message: String) : ImportState
+}
+
+private const val MAX_TAKE_CHUNKS = 10 * 60 * 44100 / 1024  // 10 minutes max
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val storage = Storage(app)
+
+    private val _flute = MutableStateFlow(storage.loadFlute())
+    val flute: StateFlow<FluteConfig> = _flute.asStateFlow()
+
+    private val _progress = MutableStateFlow(storage.loadProgress())
+    /** Historique de jeu : niveau, séries, succès… */
+    val progress: StateFlow<com.noterush.core.ProgressData> = _progress.asStateFlow()
+
+    /**
+     * Enregistre une séance de jeu et renvoie les succès qu'elle vient de débloquer.
+     * Les séances trop courtes (moins de 3 notes jouées et 20 s) ne comptent pas.
+     */
+    fun recordSession(title: String, s: com.noterush.core.PerformanceScorer.Summary, seconds: Int, finished: Boolean):
+        List<com.noterush.core.Achievement> {
+        if (s.played < 3 && seconds < 20) return emptyList()
+        val today = java.time.LocalDate.now()
+        val before = com.noterush.core.Progress.achievements(_progress.value, today).filter { it.unlocked }.map { it.id }.toSet()
+        val session = com.noterush.core.PlaySession(today.toString(), title, s.total, s.pitchAvg, s.rhythmAvg,
+            s.played, s.count, s.perfect, s.maxCombo, seconds, finished)
+        val p = _progress.value.copy(sessions = (_progress.value.sessions + session).takeLast(3000))
+        _progress.value = p; storage.saveProgress(p)
+        return com.noterush.core.Progress.achievements(p, today).filter { it.unlocked && it.id !in before }
+    }
+
+    fun setDailyGoal(minutes: Int) {
+        val p = _progress.value.copy(dailyGoalMinutes = minutes.coerceIn(5, 120))
+        _progress.value = p; storage.saveProgress(p)
+    }
+
+    private val _extraTunes = MutableStateFlow(storage.loadExtraTunes())
+    /** Airs faciles trouvés en ligne et gardés dans la liste. */
+    val extraTunes: StateFlow<List<Score>> = _extraTunes.asStateFlow()
+    fun addExtraTunes(l: List<Score>) {
+        val known = (_extraTunes.value.map { it.title } + com.noterush.core.Repertoire.builtinTitles).map { it.lowercase() }.toSet()
+        val v = _extraTunes.value + l.filter { it.title.lowercase() !in known }.distinctBy { it.title.lowercase() }
+        _extraTunes.value = v; storage.saveExtraTunes(v)
+    }
+
+    private val _scores = MutableStateFlow(storage.loadScores())
+    val scores: StateFlow<List<Score>> = _scores.asStateFlow()
+
+    private val _settings = MutableStateFlow(storage.loadSettings().also { com.noterush.core.NoteNames.secondary = it.secondaryNaming })
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _live = MutableStateFlow(LiveState())
+    val live: StateFlow<LiveState> = _live.asStateFlow()
+
+    /** Sortie son (métronome, accompagnement, écoute des enregistrements). */
+    val audio = com.noterush.audio.AudioOut()
+    val samples = com.noterush.audio.SampleStore(app).apply { setProfile(storage.profile) }
+
+    // ---------- Profils ----------
+    private val _profiles = MutableStateFlow(storage.loadProfiles())
+    val profiles: StateFlow<List<com.noterush.data.Profile>> = _profiles.asStateFlow()
+    private val _activeProfile = MutableStateFlow(storage.profile)
+    val activeProfile: StateFlow<String> = _activeProfile.asStateFlow()
+
+    /** Passe sur un autre profil : sa flûte, ses partitions, ses sons et sa progression. */
+    fun switchProfile(id: String) {
+        if (_profiles.value.none { it.id == id }) return
+        stopListening()
+        storage.profile = id
+        _activeProfile.value = id
+        _flute.value = storage.loadFlute()
+        _scores.value = storage.loadScores()
+        _progress.value = storage.loadProgress()
+        _extraTunes.value = storage.loadExtraTunes()
+        samples.setProfile(id)
+        _sampleVersion.value++
+    }
+
+    /** Crée un profil (avec une copie de la flûte actuelle, ou une flûte par défaut) et passe dessus. */
+    fun addProfile(name: String, copyFlute: Boolean) {
+        val id = "p" + System.currentTimeMillis()
+        storage.initProfile(id, if (copyFlute) _flute.value else FluteConfig(), com.noterush.core.SampleScores.all)
+        val l = _profiles.value + com.noterush.data.Profile(id, name.trim().ifBlank { "Profil ${_profiles.value.size + 1}" })
+        _profiles.value = l; storage.saveProfiles(l)
+        switchProfile(id)
+    }
+
+    fun renameProfile(id: String, name: String) {
+        val l = _profiles.value.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it }
+        _profiles.value = l; storage.saveProfiles(l)
+    }
+
+    /** Supprime un profil (pas le profil actif). */
+    fun deleteProfile(id: String) {
+        if (id == _activeProfile.value || _profiles.value.size <= 1) return
+        storage.deleteProfileData(id); samples.deleteProfile(id)
+        val l = _profiles.value.filter { it.id != id }
+        _profiles.value = l; storage.saveProfiles(l)
+    }
+    private val _recording = MutableStateFlow<String?>(null)  // clé de la note en cours d'enregistrement
+    val recording: StateFlow<String?> = _recording.asStateFlow()
+    private val _sampleVersion = MutableStateFlow(0)          // change quand un enregistrement change
+    val sampleVersion: StateFlow<Int> = _sampleVersion.asStateFlow()
+
+    /** Enregistre le son d'un doigté ([seconds] s, on n'en garde qu'un extrait). Le micro d'écoute est coupé pendant ce temps. */
+    fun recordSample(f: com.noterush.core.Fingering, seconds: Double = 10.0, onResult: (String?) -> Unit) {
+        if (_recording.value != null) return
+        val wasListening = listenJob?.isActive == true
+        stopListening()
+        _recording.value = samples.key(f)
+        viewModelScope.launch {
+            val err = runCatching { samples.record(f, seconds) }.getOrElse { it.message ?: "Erreur d'enregistrement" }
+            _recording.value = null
+            _sampleVersion.value++
+            if (wasListening) startListening()
+            onResult(err)
+        }
+    }
+
+    fun deleteSample(f: com.noterush.core.Fingering) { samples.delete(f); _sampleVersion.value++ }
+
+    /** Fait entendre l'enregistrement d'un doigté (ou le son synthétisé s'il n'y en a pas). */
+    fun previewSample(f: com.noterush.core.Fingering) {
+        audio.start()
+        val sr = com.noterush.audio.AudioOut.SAMPLE_RATE
+        val data = samples.load(samples.key(f))
+        audio.mixer.add(
+            if (data != null) com.noterush.core.SampleVoice(data, data.size.toDouble() / sr, sr, 0.9f)
+            else com.noterush.core.FluteVoice(_flute.value.expectedHz(f), 1.2, sr, 0.6f),
+        )
+    }
+
+    // ---------- Enregistrement de votre prise pendant le jeu ----------
+    @Volatile private var takeOn = false
+    private val takeChunks = ArrayList<FloatArray>()
+    private val _takeSeconds = MutableStateFlow(0.0)
+    /** Durée de la dernière prise enregistrée, en secondes (0 = aucune). */
+    val takeSeconds: StateFlow<Double> = _takeSeconds.asStateFlow()
+
+    /** Commence une nouvelle prise (efface la précédente). */
+    fun newTake() { synchronized(takeChunks) { takeChunks.clear() }; _takeSeconds.value = 0.0 }
+    /** Met en route / en pause l'enregistrement de la prise (le micro d'écoute doit être actif). */
+    fun setTakeRecording(on: Boolean) {
+        takeOn = on
+        if (!on) _takeSeconds.value = synchronized(takeChunks) { takeChunks.sumOf { it.size } } / com.noterush.audio.AudioOut.SAMPLE_RATE.toDouble()
+    }
+    private fun takeSamples(): FloatArray = synchronized(takeChunks) {
+        val out = FloatArray(takeChunks.sumOf { it.size }); var p = 0
+        takeChunks.forEach { System.arraycopy(it, 0, out, p, it.size); p += it.size }; out
+    }
+    /** Fait réécouter la prise (volume remonté pour bien s'entendre). */
+    fun playTake() {
+        val data = takeSamples(); if (data.isEmpty()) return
+        val peak = data.maxOf { kotlin.math.abs(it) }.coerceAtLeast(1e-4f)
+        audio.start(); audio.mixer.clear()
+        audio.mixer.add(com.noterush.core.BufferVoice(data, (0.9f / peak).coerceAtMost(8f)))
+    }
+    fun stopPlayback() = audio.mixer.clear()
+    /** Écrit la prise en .wav dans le cache et renvoie le fichier (pour la partager). */
+    fun takeWav(): java.io.File? {
+        val data = takeSamples(); if (data.isEmpty()) return null
+        val peak = data.maxOf { kotlin.math.abs(it) }.coerceAtLeast(1e-4f)
+        val g = (0.9f / peak).coerceAtMost(8f)
+        val sr = com.noterush.audio.AudioOut.SAMPLE_RATE
+        val dir = java.io.File(getApplication<Application>().cacheDir, "takes").apply { mkdirs() }
+        val f = java.io.File(dir, "ma-prise.wav")
+        val bb = java.nio.ByteBuffer.allocate(44 + data.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()).putInt(36 + data.size * 2).put("WAVE".toByteArray())
+        bb.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(sr).putInt(sr * 2).putShort(2).putShort(16)
+        bb.put("data".toByteArray()).putInt(data.size * 2)
+        data.forEach { bb.putShort((it * g * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()) }
+        f.writeBytes(bb.array())
+        return f
+    }
+
+    private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
+    val importState: StateFlow<ImportState> = _import.asStateFlow()
+    fun clearImport() { _import.value = ImportState.Idle }
+
+    /** Importe un fichier choisi par l'utilisateur (MIDI, MusicXML, texte) et l'adapte à la flûte. */
+    fun importFile(uri: Uri) {
+        _import.value = ImportState.Busy("Lecture du fichier…")
+        viewModelScope.launch {
+            _import.value = try {
+                val app = getApplication<Application>()
+                val (name, bytes) = withContext(Dispatchers.IO) {
+                    val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "partition"
+                    val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Fichier illisible")
+                    if (bytes.size > 5_000_000) throw IllegalStateException("Fichier trop gros")
+                    name to bytes
+                }
+                ImportState.Ready(withContext(Dispatchers.Default) { ScoreImporter.import(name, bytes, _flute.value) })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Import impossible")
+            }
+        }
+    }
+
+    /** Crée une partition à partir d'un fichier audio du téléphone (analyse sur le téléphone, sans internet). */
+    fun scoreFromAudio(uri: Uri) {
+        _import.value = ImportState.Busy("Lecture du son…")
+        viewModelScope.launch {
+            _import.value = try {
+                val app = getApplication<Application>()
+                val (name, pcm) = withContext(Dispatchers.IO) {
+                    val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }?.substringBeforeLast('.') ?: "Mon enregistrement"
+                    name to com.noterush.audio.AudioDecoder.decode(app, uri, com.noterush.core.AudioTranscriber.MAX_SECONDS)
+                }
+                _import.value = ImportState.Busy("Je repère les notes et le rythme…")
+                ImportState.Ready(withContext(Dispatchers.Default) {
+                    Transposer.fit(com.noterush.core.AudioTranscriber.transcribe(pcm.samples, pcm.sampleRate, name, 0.005, _flute.value.a4Hz), _flute.value)
+                })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Analyse impossible")
+            }
+        }
+    }
+
+    /** Crée une partition à partir de ce qui vient d'être enregistré au micro (voir [newTake]). */
+    fun scoreFromTake(title: String) {
+        val data = takeSamples()
+        _import.value = ImportState.Busy("Je repère les notes et le rythme…")
+        viewModelScope.launch {
+            _import.value = try {
+                ImportState.Ready(withContext(Dispatchers.Default) {
+                    Transposer.fit(
+                        com.noterush.core.AudioTranscriber.transcribe(data, com.noterush.audio.AudioOut.SAMPLE_RATE, title, _settings.value.minRms / 2, _flute.value.a4Hz),
+                        _flute.value,
+                    )
+                })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Analyse impossible")
+            }
+        }
+    }
+
+    /** Envoie la photo d'une partition à l'IA gratuite, puis adapte la mélodie lue à la flûte. */
+    fun importPhoto(uri: Uri) {
+        _import.value = ImportState.Busy("Préparation de la photo…")
+        viewModelScope.launch {
+            _import.value = try {
+                val app = getApplication<Application>()
+                val b64 = withContext(Dispatchers.IO) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2400) sample *= 2
+                    val bmp = app.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                    } ?: throw IllegalStateException("Image illisible")
+                    val out = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    bmp.recycle()
+                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                }
+                _import.value = ImportState.Busy("L'IA lit la partition… (jusqu'à une minute)")
+                val s = _settings.value
+                val answer = com.noterush.ai.AiClient.readImage(s, AiScoreParser.PROMPT, b64)
+                ImportState.Ready(withContext(Dispatchers.Default) { Transposer.fit(AiScoreParser.parse(answer), _flute.value) })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Lecture impossible")
+            }
+        }
+    }
+
+    private var listenJob: Job? = null
+    private var smoothedHz: Double? = null
+
+    fun updateFlute(c: FluteConfig) { _flute.value = c; storage.saveFlute(c) }
+    fun updateSettings(s: AppSettings) {
+        com.noterush.core.NoteNames.secondary = s.secondaryNaming
+        _settings.value = s; storage.saveSettings(s)
+    }
+    fun updateScores(s: List<Score>) { _scores.value = s; storage.saveScores(s) }
+
+    fun exportFlute(): String = storage.exportFlute(_flute.value)
+    fun importFlute(text: String): Boolean =
+        runCatching { updateFlute(storage.importFlute(text)) }.isSuccess
+
+    fun startListening() {
+        if (listenJob?.isActive == true) return
+        listenJob = viewModelScope.launch {
+            _live.value = LiveState(listening = true)
+            try {
+                PitchListener.readings({ _settings.value.minRms }, { buf -> if (takeOn) synchronized(takeChunks) { if (takeChunks.size < MAX_TAKE_CHUNKS) takeChunks += buf } }).collect { r ->
+                    // Léger lissage pour un affichage stable, remis à zéro si la note change franchement
+                    val hz = r.hz?.let { new ->
+                        val prev = smoothedHz
+                        if (prev == null || kotlin.math.abs(NoteMatcher.centsBetween(new, prev)) > 60) new
+                        else prev * 0.6 + new * 0.4
+                    }
+                    smoothedHz = hz
+                    val match = hz?.let { NoteMatcher.match(it, _flute.value, _settings.value.toleranceCents) }
+                    _live.value = LiveState(true, hz, r.rms, match)
+                }
+            } catch (e: Exception) {
+                _live.value = LiveState(false, error = e.message ?: "Micro indisponible")
+            }
+        }
+    }
+
+    fun stopListening() {
+        listenJob?.cancel()
+        listenJob = null
+        smoothedHz = null
+        _live.value = LiveState()
+    }
+
+    override fun onCleared() { stopListening(); audio.stop() }
+}
