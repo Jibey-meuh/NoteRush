@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône NoteRush : une croche aubergine sur un disque ocre, lancée à toute vitesse
+     avec une traînée arc-en-ciel (les couleurs des notes, Do rouge → Si violet). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.86" android:scaleY="0.86" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#F4BF45"
+            android:pathData="M57,24 a30,30 0 1,0 0.01,0 z" />
+        <path android:strokeColor="#E53935" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M24,45 L40,45" />
+        <path android:strokeColor="#FB8C00" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M20,51 L41,51" />
+        <path android:strokeColor="#FDD835" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M23,57 L41,57" />
+        <path android:strokeColor="#43A047" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M18,63 L40,63" />
+        <path android:strokeColor="#1E88E5" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M22,69 L39,69" />
+        <path android:strokeColor="#3949AB" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M26,75 L41,75" />
+        <path android:strokeColor="#8E24AA" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M30,81 L44,81" />
+        <group android:rotation="-22" android:pivotX="53" android:pivotY="71">
+            <path android:fillColor="#2D0F2A"
+                android:pathData="M42.5,71 a10.5,7.6 0 1,0 21,0 a10.5,7.6 0 1,0 -21,0 z" />
+        </group>
+        <path android:fillColor="#2D0F2A" android:pathData="M59.8,31 h3.8 v39 h-3.8 z" />
+        <path android:fillColor="#2D0F2A" android:pathData="M61,31 C69,34 77,40 75,52 C72,45.5 67.5,42 61,41 Z" />
+    </group>
+</vector>

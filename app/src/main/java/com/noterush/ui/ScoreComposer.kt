@@ -147,12 +147,15 @@ fun ScoreComposer(
     val stepHi = maxOf(steps.maxOrNull() ?: 38, 39)
     val stepLo = minOf(steps.minOrNull() ?: 30, 29)
 
-    // L'éditeur s'ouvre en paysage (plus de place pour la partition), puis l'app revient en portrait
+    // L'éditeur suit la rotation du téléphone (portrait ou paysage) ; un bouton force l'un ou l'autre.
+    // À la fermeture, l'app revient en portrait.
     val activity = LocalContext.current.findActivity()
-    DisposableEffect(Unit) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    var orientation by remember { mutableStateOf(ActivityInfo.SCREEN_ORIENTATION_USER) }
+    DisposableEffect(orientation) {
+        activity?.requestedOrientation = orientation
+        onDispose { }
     }
+    DisposableEffect(Unit) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT } }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         val cfg = LocalConfiguration.current
@@ -173,6 +176,11 @@ fun ScoreComposer(
                 Text("♩ = $bpm", color = bc.ink, fontWeight = FontWeight.Bold, fontFamily = Baloo, fontSize = 18.sp)
                 OutlinedButton(onClick = { bpm = (bpm + 5).coerceAtMost(240) }) { Text("+") }
                 Box(Modifier.weight(1f))
+                TextButton(onClick = {
+                    orientation = if (wide) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }) { Text(if (wide) "▯ Portrait" else "▭ Paysage", color = bc.ink) }
+                if (orientation != ActivityInfo.SCREEN_ORIENTATION_USER)
+                    TextButton(onClick = { orientation = ActivityInfo.SCREEN_ORIENTATION_USER }) { Text("⟳ Auto", color = bc.ink) }
                 TextButton(onClick = { onOpenText(current()) }) { Text("Texte", color = bc.ink) }
                 if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("🗑", fontSize = 18.sp) }
             }

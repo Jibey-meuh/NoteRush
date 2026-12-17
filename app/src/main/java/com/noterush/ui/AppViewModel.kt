@@ -129,6 +129,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         setSheets(_sheets.value.toMutableList().also { it[idx] = com.noterush.core.Sheet.updatedFrom(old, s, _flute.value.saMidi).withLyrics(lyrics) })
     }
 
+    /** Duplique la partition [idx] (la copie est placée juste après). */
+    fun duplicateScore(idx: Int) {
+        val sh = _sheets.value.getOrNull(idx) ?: return
+        val copy = sh.copy(id = com.noterush.core.Sheet.newId(), title = sh.title + " (copie)", favorite = false,
+            origin = com.noterush.core.SheetOrigin.MINE)
+        setSheets(_sheets.value.toMutableList().also { it.add(idx + 1, copy) })
+    }
+
+    /** Crée une copie de la partition [idx] adaptée à la flûte (placée juste après). Renvoie l'explication de ce qui a changé. */
+    fun adaptScoreToFlute(idx: Int): String? {
+        val sh = _sheets.value.getOrNull(idx) ?: return null
+        val (adapted, fitted) = sh.adaptedToFlute(_flute.value)
+        setSheets(_sheets.value.toMutableList().also { it.add(idx + 1, adapted) })
+        return "« ${adapted.title} » ajoutée. " + fitted.report()
+    }
+
     fun deleteScore(idx: Int) = setSheets(_sheets.value.filterIndexed { j, _ -> j != idx })
 
     fun toggleFavorite(idx: Int) = setSheets(_sheets.value.mapIndexed { j, sh -> if (j == idx) sh.copy(favorite = !sh.favorite) else sh })
@@ -321,7 +337,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _import.value = ImportState.Busy("Je repère les notes et le rythme…")
                 ImportState.Ready(withContext(Dispatchers.Default) {
-                    Transposer.fit(com.noterush.core.AudioTranscriber.transcribe(pcm.samples, pcm.sampleRate, name, 0.005, _flute.value.a4Hz), _flute.value)
+                    Transposer.direct(com.noterush.core.AudioTranscriber.transcribe(pcm.samples, pcm.sampleRate, name, 0.005, _flute.value.a4Hz), _flute.value)
                 })
             } catch (e: Exception) {
                 ImportState.Failed(e.message ?: "Analyse impossible")
@@ -336,7 +352,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _import.value = try {
                 ImportState.Ready(withContext(Dispatchers.Default) {
-                    Transposer.fit(
+                    Transposer.direct(
                         com.noterush.core.AudioTranscriber.transcribe(data, com.noterush.audio.AudioOut.SAMPLE_RATE, title, _settings.value.minRms / 2, _flute.value.a4Hz),
                         _flute.value,
                     )
@@ -369,7 +385,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _import.value = ImportState.Busy("L'IA lit la partition… (jusqu'à une minute)")
                 val s = _settings.value
                 val answer = com.noterush.ai.AiClient.readImage(s, AiScoreParser.PROMPT, b64)
-                ImportState.Ready(withContext(Dispatchers.Default) { Transposer.fit(AiScoreParser.parse(answer), _flute.value) })
+                ImportState.Ready(withContext(Dispatchers.Default) { Transposer.direct(AiScoreParser.parse(answer), _flute.value) })
             } catch (e: Exception) {
                 ImportState.Failed(e.message ?: "Lecture impossible")
             }

@@ -10,9 +10,12 @@ data class MelodyNote(val midi: Int?, val beats: Double)
 data class Melody(val title: String, val bpm: Int, val notes: List<MelodyNote>)
 
 /** Résultat de l'adaptation : la partition prête à jouer + ce qui a été changé. */
-data class FittedScore(val score: Score, val shiftSemitones: Int, val foldedNotes: Int, val approximatedNotes: Int) {
+data class FittedScore(val score: Score, val shiftSemitones: Int, val foldedNotes: Int, val approximatedNotes: Int, val asWritten: Boolean = false) {
     /** Explication en français simple de ce qui a été fait. */
-    fun report(): String = buildList {
+    fun report(): String = if (asWritten) {
+        "Partition gardée telle qu'elle est écrite." +
+            if (approximatedNotes > 0) " $approximatedNotes note(s) n'existent pas sur votre flûte : vous pourrez utiliser « Adapter à ma flûte » dans la bibliothèque." else ""
+    } else buildList {
         if (shiftSemitones == 0) add("Aucune transposition nécessaire.")
         else add("Transposé de ${if (shiftSemitones > 0) "+" else ""}$shiftSemitones demi-tons pour tomber dans la tonalité de votre flûte.")
         if (foldedNotes > 0) add("$foldedNotes note(s) trop graves ou trop aiguës déplacées d'une octave.")
@@ -40,6 +43,24 @@ object NoteParsing {
 }
 
 object Transposer {
+    /**
+     * Garde la mélodie telle qu'elle est écrite (aucune transposition) : chaque note est simplement
+     * écrite par rapport au Sa de la flûte. [FittedScore.approximatedNotes] = notes sans doigté sur la flûte.
+     */
+    fun direct(melody: Melody, flute: FluteConfig): FittedScore {
+        val sa = flute.saMidi
+        val notes = melody.notes.map { n ->
+            val beats = quantize(n.beats).takeIf { it > 0 } ?: n.beats
+            if (n.midi == null) ScoreNote(null, beats = beats)
+            else ScoreNote(Swara.fromSemitone(n.midi - sa), Math.floorDiv(n.midi - sa, 12), beats)
+        }
+        val missing = notes.count { it.swara != null && flute.fingeringFor(it.swara, it.octave) == null }
+        return FittedScore(
+            Score(melody.title.ifBlank { "Partition importée" }, melody.bpm.coerceIn(20, 300), SargamParser.format(notes).ifBlank { "_" }),
+            0, 0, missing, asWritten = true,
+        )
+    }
+
     /**
      * Adapte une mélodie à VOTRE flûte :
      * 1. cherche le décalage (en demi-tons) qui fait tomber le plus de notes sur des doigtés existants,

@@ -70,16 +70,20 @@ data class Sheet(
     val lyrics: List<String?> get() = notes.map { it.lyric?.takeIf { l -> l.isNotBlank() } }
 
     /**
-     * Partition jouable par une flûte (notation sargam, relative au Sa) :
-     * telle quelle si toutes les notes ont un doigté, sinon adaptée (transposition, octaves) par [Transposer].
+     * Partition vue par la flûte (écrite par rapport à son Sa), SANS rien changer aux hauteurs :
+     * la partition reste toujours la même. Pour la transposer, utiliser [adaptedToFlute].
      */
-    fun toFluteScore(flute: FluteConfig): Score {
-        val sa = flute.saMidi
-        val direct = notes.all { n ->
-            n.midi == null || flute.fingeringFor(Swara.fromSemitone(n.midi - sa), Math.floorDiv(n.midi - sa, 12)) != null
-        }
-        if (direct || pitched.isEmpty()) return relativeTo(sa)
-        return Transposer.fit(toMelody(), flute).score.copy(title = title, bpm = bpm)
+    fun toFluteScore(flute: FluteConfig): Score = relativeTo(flute.saMidi)
+
+    /**
+     * Copie adaptée à la flûte (transposition, octaves, notes les plus proches) par [Transposer],
+     * avec les paroles gardées quand le nombre de notes ne change pas.
+     */
+    fun adaptedToFlute(flute: FluteConfig, newId: String = Sheet.newId()): Pair<Sheet, FittedScore> {
+        val fitted = Transposer.fit(toMelody(), flute)
+        val adapted = fromFluteScore(fitted.score, flute.saMidi, id = newId, origin = origin)
+        val withLyrics = if (adapted.notes.size == notes.size) adapted.copy(notes = adapted.notes.mapIndexed { i, n -> n.copy(lyric = notes[i].lyric) }) else adapted
+        return withLyrics.copy(title = "$title (ma flûte)", bpm = bpm) to fitted
     }
 
     /** Partition écrite par rapport à [saMidi], sans rien changer aux hauteurs (une note = une note). */

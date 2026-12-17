@@ -69,6 +69,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     var onlyFavorites by remember { mutableStateOf(false) }
     var pasteCode by remember { mutableStateOf(false) }
     var voiceRange by remember { mutableStateOf(false) }
+    var adaptMsg by remember { mutableStateOf<String?>(null) }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importFile(it) }
@@ -127,8 +128,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             OutlinedButton(onClick = { fromSound = true }) { Text("🎤 Depuis un enregistrement sonore") }
             OutlinedButton(onClick = { pasteCode = true }) { Text("📋 Coller un code simple (avec paroles)") }
             Text(
-                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte en lettres (C4 D4:0.5 E4 r…). Chaque partition " +
-                    "est adaptée automatiquement à l'instrument choisi : à votre tessiture pour la voix, aux notes de votre flûte sinon.",
+                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte en lettres (C4 D4:0.5 E4 r…). Les partitions " +
+                    "restent telles qu'elles sont écrites ; « Adapter à ma flûte » en crée une copie transposée pour votre flûte.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -163,7 +164,11 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                         OutlinedButton(onClick = { composing = i }) { Text("Modifier") }
                         OutlinedButton(onClick = { exporting = i }) { Text("Exporter") }
                     }
-                }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { vm.duplicateScore(i); adaptMsg = "« ${s.title} » dupliquée : la copie est juste en dessous." }) { Text("⧉ Dupliquer") }
+                        TextButton(onClick = { adaptMsg = vm.adaptScoreToFlute(i) }) { Text("🪈 Adapter à ma flûte") }
+                    }
+                    }
             }
         }
     }
@@ -200,6 +205,10 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     )
 
 
+    adaptMsg?.let { msg ->
+        AlertDialog(onDismissRequest = { adaptMsg = null }, text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { adaptMsg = null }) { Text("OK") } })
+    }
     if (pasteCode) PasteCodeDialog(onAdd = { sh -> vm.addSheet(sh); pasteCode = false }, onClose = { pasteCode = false })
     if (voiceRange) VoiceRangeDialog(settings.voiceLow, settings.voiceHigh, settings.naming, onPick = { lo, hi ->
         vm.updateSettings(settings.copy(voiceLow = lo, voiceHigh = hi)); voiceRange = false
