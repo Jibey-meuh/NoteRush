@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.noterush.core.NoteNames
 import com.noterush.core.NoteNaming
@@ -167,8 +168,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { vm.duplicateScore(i); adaptMsg = "« ${s.title} » dupliquée : la copie est juste en dessous." }) { Text("⧉ Dupliquer") }
-                        TextButton(onClick = { adaptMsg = vm.adaptScoreToFlute(i) }) { Text("🪈 Adapter à ma flûte") }
-                        TextButton(onClick = { deleting = i }) { Text("🗑 Supprimer") }
+                        TextButton(onClick = { adaptMsg = vm.adaptScoreToFlute(i) }) { Text("🪈 Adapter") }
+                        TextButton(onClick = { deleting = i }) { Text("🗑", fontSize = 20.sp) }
                     }
                     }
             }

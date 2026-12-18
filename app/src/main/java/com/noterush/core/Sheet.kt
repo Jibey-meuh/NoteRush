@@ -80,10 +80,10 @@ data class Sheet(
      * avec les paroles gardées quand le nombre de notes ne change pas.
      */
     fun adaptedToFlute(flute: FluteConfig, newId: String = Sheet.newId()): Pair<Sheet, FittedScore> {
-        val fitted = Transposer.fit(toMelody(), flute)
+        val fitted = Transposer.adapt(toMelody(), flute)
         val adapted = fromFluteScore(fitted.score, flute.saMidi, id = newId, origin = origin)
         val withLyrics = if (adapted.notes.size == notes.size) adapted.copy(notes = adapted.notes.mapIndexed { i, n -> n.copy(lyric = notes[i].lyric) }) else adapted
-        return withLyrics.copy(title = "$title (ma flûte)", bpm = bpm) to fitted
+        return withLyrics.copy(title = "$title (adapté pour ${flute.name.ifBlank { "ma flûte" }})", bpm = bpm) to fitted
     }
 
     /** Partition écrite par rapport à [saMidi], sans rien changer aux hauteurs (une note = une note). */

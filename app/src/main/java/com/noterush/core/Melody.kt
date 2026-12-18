@@ -135,6 +135,49 @@ object Transposer {
         return FittedScore(Score(melody.title.ifBlank { "Partition importée" }, melody.bpm.coerceIn(20, 300), text), bestShift, folded, approx)
     }
 
+    /**
+     * « Adapter » une partition à la flûte (bouton de la bibliothèque) :
+     * 1. transpose toute la partition pour que sa gamme tombe le mieux possible sur la gamme de la flûte
+     *    (le moins de notes à remplacer, puis le plus petit décalage, puis les notes sans demi-trou) ;
+     * 2. chaque note qui n'existe pas sur la flûte est remplacée par la note de la flûte la plus proche.
+     * Le nombre de notes et les durées ne changent pas (les paroles restent alignées).
+     */
+    fun adapt(melody: Melody, flute: FluteConfig): FittedScore {
+        val available = flute.fingerings.map { it.semitonesFromSa }.toSortedSet()
+        val easy = flute.fingerings.filter { f -> f.holes.none { it == HoleState.HALF } }.map { it.semitonesFromSa }.toSet()
+        val pitched = melody.notes.mapNotNull { it.midi }
+        if (available.isEmpty() || pitched.isEmpty()) return fit(melody, flute)
+
+        fun nearest(rel: Int): Int = if (rel in available) rel else available.minWith(compareBy({ abs(it - rel) }, { it }))
+
+        var bestShift = 0
+        var bestCost = Double.MAX_VALUE
+        for (shift in -24..24) {
+            var cost = 0.0
+            for (p in pitched) {
+                val rel = p + shift - flute.saMidi
+                val pos = nearest(rel)
+                if (pos != rel) cost += 100.0 + 10.0 * abs(pos - rel)
+                if (pos !in easy) cost += 0.001
+            }
+            cost += abs(shift) * 1.0
+            if (cost < bestCost) { bestCost = cost; bestShift = shift }
+        }
+
+        var approx = 0
+        val notes = melody.notes.map { n ->
+            if (n.midi == null) ScoreNote(null, beats = n.beats)
+            else {
+                val rel = n.midi + bestShift - flute.saMidi
+                val pos = nearest(rel)
+                if (pos != rel) approx++
+                ScoreNote(Swara.fromSemitone(pos), Math.floorDiv(pos, 12), n.beats)
+            }
+        }
+        return FittedScore(Score(melody.title.ifBlank { "Partition" }, melody.bpm.coerceIn(20, 300),
+            SargamParser.format(notes).ifBlank { "_" }), bestShift, 0, approx)
+    }
+
     /** Arrondit au quart de temps (double-croche). */
     fun quantize(beats: Double): Double = (beats * 4).roundToInt() / 4.0
 }

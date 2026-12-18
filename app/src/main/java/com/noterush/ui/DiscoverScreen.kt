@@ -161,6 +161,30 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
         }
     }
 
+    val invented = remember { mutableStateListOf<Suggestion>() }
+
+    /** Fait inventer un air facile par l'IA avec les notes de la flûte (tirage au sort si l'IA ne répond pas). */
+    fun inventTune() {
+        scope.launch {
+            message = null
+            val sheet = runCatching {
+                if (!com.noterush.ai.AiClient.available(settings)) error("IA indisponible")
+                busy = "L'IA invente un air facile pour ta flûte…"
+                val seed = kotlin.random.Random.nextInt(1, 100000)
+                val answer = com.noterush.ai.AiClient.ask(settings, com.noterush.core.TuneMaker.prompt(flute, seed))
+                com.noterush.core.TuneMaker.fromAi(com.noterush.ai.AiClient.clean(answer), flute)
+            }.getOrElse {
+                message = "L'IA n'a pas pu répondre (${it.message}) : voici un air tiré au sort à la place."
+                com.noterush.core.TuneMaker.random(flute)
+            }
+            busy = null
+            val score = sheet.toFluteScore(flute)
+            val level = runCatching { Repertoire.evaluate(sheet.toMelody(), flute).second }.getOrDefault(Playability.OK)
+            invented.add(0, Suggestion(score, level, "Air original inventé pour ta flûte, avec ses notes faciles.", false))
+            if (message == null) message = "« ${score.title} » est prêt, juste en dessous ✓"
+        }
+    }
+
     fun searchAi() {
         if (query.isBlank()) return
         if (!com.noterush.ai.AiClient.available(settings)) { message = "L'IA n'est pas disponible dans cette version de l'app."; return }
@@ -191,6 +215,9 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                 when (tab) {
                     0, 1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (tab == 0) item {
+                            androidx.compose.material3.Button(enabled = busy == null, onClick = ::inventTune, modifier = Modifier.fillMaxWidth()) {
+                                Text("🎲 Inventer un air facile pour ma flûte")
+                            }
                             OutlinedButton(enabled = busy == null, onClick = ::findMoreEasy, modifier = Modifier.fillMaxWidth()) {
                                 Text("🔄 Chercher d'autres airs faciles et libres")
                             }
@@ -206,6 +233,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                             Text("Gammes complètes sur ta flûte (${scales.size})", fontFamily = Baloo, fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp, color = bc.ink, modifier = Modifier.padding(top = 6.dp))
                         }
+                        if (tab == 0) items(invented) { s -> SuggestionCard(s, settings, flute.saMidi, ::add) }
                         items(if (tab == 0) tunes else scales) { s -> SuggestionCard(s, settings, flute.saMidi, ::add) }
                     }
                     else -> Column {
@@ -289,15 +317,15 @@ private fun ScaleMakerCard(flute: com.noterush.core.FluteConfig, settings: com.n
         Text(NoteNames.preview(SargamParser.parse(made.score.text), flute.saMidi, settings.naming, max = 18), fontSize = 13.sp, color = bc.ink)
         when {
             made.missing.isNotEmpty() -> Text(
-                "⚠ Il manque sur ta flûte : " + made.missing.joinToString(", ") { ScaleMaker.noteName(flute, it) } +
-                    ". Choisis une note de départ marquée ✓ ou une gamme à 5 notes.",
-                fontSize = 13.sp, color = bc.hot, fontWeight = FontWeight.Bold)
+                "Pas sur ta flûte : " + made.missing.joinToString(", ") { ScaleMaker.noteName(flute, it) } +
+                    " (tu peux quand même la créer, par exemple pour la chanter)",
+                fontSize = 12.sp, color = bc.ink)
             made.needsHalfHoles -> Text("✓ Toutes les notes existent sur ta flûte (avec des demi-trous)", fontSize = 13.sp, color = bc.num)
             else -> Text("✓ Toutes les notes existent sur ta flûte, sans demi-trou", fontSize = 13.sp, color = bc.num, fontWeight = FontWeight.Bold)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = made.missing.isEmpty(), onClick = { onAdd(made.score, true) }) { Text("▶ Jouer") }
-            OutlinedButton(enabled = made.missing.isEmpty(), onClick = { onAdd(made.score, false) }) { Text("+ Au répertoire") }
+            OutlinedButton(onClick = { onAdd(made.score, true) }) { Text("▶ Jouer") }
+            OutlinedButton(onClick = { onAdd(made.score, false) }) { Text("+ Au répertoire") }
         }
     }
 }

@@ -12,6 +12,12 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.4.1
+- Bibliothèque : boutons « 🪈 Adapter » et 🗑 (supprimer).
+- « Adapter » crée une copie « … (adapté pour <nom de la flûte>) » : la partition est transposée pour que sa gamme tombe sur celle de la flûte, et chaque note absente est remplacée par la note de la flûte la plus proche.
+- Airs faciles : « 🎲 Inventer un air facile pour ma flûte » (air original créé par l'IA avec les notes faciles de la flûte ; tirage au sort si l'IA ne répond pas).
+- Créer ma gamme : la gamme est créée même si des notes manquent sur la flûte (simple remarque).
+
 ## Version 0.4.0
 - L'onglet Accordeur est remplacé par l'onglet « Voix » : 9 exercices d'échauffement (posture, respiration, lèvres qui vibrent, mmm, sirène, gamme de 5 notes, arpège, note tenue, rythme).
 - Pour les exercices chantés : modèle au piano qui monte puis redescend d'un demi-ton, choix de la note de départ (selon ta tessiture), et mode « Chanter avec le modèle » avec ta note en direct (vert = juste) et un score de justesse.
