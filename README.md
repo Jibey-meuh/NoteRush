@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.8.3
+- « Démarrer à la 1re note » activé par défaut : l'écran de jeu écoute tout de suite, et la partition et la mélodie démarrent dès que la première note est jouée ou chantée juste (tenue un quart de seconde ; à la voix, une octave d'écart est acceptée). Plus besoin d'appuyer sur Jouer.
+
 ## Version 0.8.2
 - Note tenue et justesse : choix de la gamme et de la note de départ. Le piano joue chaque note, et on ne passe à la suivante qu'après l'avoir tenue juste 3 secondes. La gamme complète monte puis redescend. Boutons Réentendre et Passer.
 

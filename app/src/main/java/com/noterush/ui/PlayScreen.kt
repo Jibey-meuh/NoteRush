@@ -110,7 +110,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     val waitMode = false   // mode attente retiré de NoteRush
     var speed by remember { mutableStateOf(1.0) }
     // Départ à la première note : la lecture attend que l'on chante ou joue la 1re note
-    var startOnNote by remember { mutableStateOf(false) }
+    var startOnNote by remember { mutableStateOf(true) }
     var armed by remember { mutableStateOf(false) }
     var recordTake by remember { mutableStateOf(true) }
     var frame by remember { mutableIntStateOf(0) }
@@ -185,18 +185,35 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         vm.audio.start()
         onDispose { saveSession(false); vm.setTakeRecording(false); vm.stopListening(); vm.audio.stop() }
     }
+    // « Démarrer à la 1re note » : l'écran écoute tout de suite et lance la partition dès que la 1re note est juste
+    val atStart = engine.beat <= -2.0 && !engine.finished
+    LaunchedEffect(startOnNote, atStart, playing) {
+        if (startOnNote && atStart && !playing) { newAchievements.clear(); if (recordTake) vm.newTake(); armed = true; playing = true }
+        if (!startOnNote && armed) { armed = false; playing = false }
+    }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         if (recordTake) vm.setTakeRecording(true)
         var last = withFrameNanos { it }
+        var goodSince = 0L   // depuis quand la 1re note est juste (0 = pas juste)
         while (playing && !engine.finished) {
             withFrameNanos { now ->
                 if (armed) {
-                    // On attend la première note : rien ne défile tant qu'elle n'est pas jouée
+                    // On attend la première note JUSTE : rien ne défile tant qu'elle n'est pas jouée ou chantée correctement
                     last = now
                     nowNanos = now
-                    val firstKey = engine.notes.firstOrNull { it.note.swara != null }?.note?.let { it.swara!! to it.octave }
-                    if (firstKey != null && heard == firstKey) { armed = false; engine.seek(0.0) }
+                    val first = engine.notes.firstOrNull { it.note.swara != null }?.note
+                    val ok = first != null && if (voice) {
+                        // À la voix : même note à 50 cents près (une octave d'écart est acceptée)
+                        liveMidi?.let { m ->
+                            var c = (m - (flute.saMidi + first.swara!!.semitone + 12 * first.octave)) * 100
+                            c -= 1200 * Math.round(c / 1200)
+                            kotlin.math.abs(c) <= 50
+                        } == true
+                    } else heard == (first.swara!! to first.octave)
+                    if (!ok) goodSince = 0L
+                    else if (goodSince == 0L) goodSince = now
+                    else if (now - goodSince > 250_000_000L) { armed = false; goodSince = 0L; engine.seek(0.0) }
                     frame++
                     return@withFrameNanos
                 }
@@ -316,7 +333,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                     modifier = Modifier.height(44.dp),
                 ) {
-                    Text(if (playing) "❚❚ Pause" else if (engine.finished) "↻ Rejouer" else if (engine.beat > -2.0) "▶ Reprendre" else "▶ Jouer",
+                    Text(if (armed) "🎵 En attente" else if (playing) "❚❚ Pause" else if (engine.finished) "↻ Rejouer" else if (engine.beat > -2.0) "▶ Reprendre" else "▶ Jouer",
                         fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
                 Seg(listOf("⏮ Début"), -1, { playing = false; resetAll() }, Modifier.width(100.dp))
@@ -430,7 +447,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text(if (playing) "Pause" else if (engine.finished) "Rejouer" else if (engine.beat > -2.0) "Reprendre" else "Jouer", fontSize = 20.sp) }
+        ) { Text(if (armed) "En attente de la 1re note" else if (playing) "Pause" else if (engine.finished) "Rejouer" else if (engine.beat > -2.0) "Reprendre" else "Jouer", fontSize = 20.sp) }
 
         Spacer8()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
