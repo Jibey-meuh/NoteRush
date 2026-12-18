@@ -65,7 +65,11 @@ fun FluteScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text("Ma flûte", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+            Text("Mes instruments", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+            InstrumentsBar(vm)
+        }
+        item {
+            Text("Ma flûte", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = flute.name, onValueChange = { vm.updateFlute(flute.copy(name = it)) },
                 label = { Text("Nom") }, modifier = Modifier.fillMaxWidth(),
@@ -308,4 +312,37 @@ private fun FluteTypePicker(flute: com.noterush.core.FluteConfig, onPick: (com.n
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Annuler") } },
         )
     }
+}
+
+/** Instruments du profil : on choisit celui qui est joué, on en ajoute ou on retire le courant. */
+@Composable
+private fun InstrumentsBar(vm: AppViewModel) {
+    val list by vm.fluteList.collectAsStateWithLifecycle()
+    val current by vm.flute.collectAsStateWithLifecycle()   // se met à jour quand on change d'instrument
+    var adding by remember { mutableStateOf(false) }
+    val names = list.map { it.name.ifBlank { it.type.label } } + "+ Ajouter"
+    val selected = list.indexOfFirst { it == current }.coerceAtLeast(0)
+    Seg(names, selected, { i -> if (i == list.size) adding = true else vm.switchFlute(i) }, Modifier.fillMaxWidth())
+    Text("Le jeu, les doigtés et l'accordeur utilisent l'instrument choisi. Les partitions sont communes à tous.",
+        style = MaterialTheme.typography.bodySmall)
+    if (list.size > 1) TextButton(onClick = { vm.removeFlute(selected) }) { Text("Retirer cet instrument") }
+    if (adding) AlertDialog(
+        onDismissRequest = { adding = false },
+        title = { Text("Ajouter un instrument") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.noterush.core.FluteType.entries.forEach { t ->
+                    OutlinedButton(onClick = {
+                        adding = false
+                        vm.addFlute(com.noterush.core.FluteConfig(
+                            name = t.defaultName, type = t, holeCount = t.holeCount, saMidi = t.saMidi, saCents = 0,
+                            fingerings = com.noterush.core.DefaultFingerings.forType(t),
+                        ))
+                    }, modifier = Modifier.fillMaxWidth()) { Text(t.label) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { adding = false }) { Text("Annuler") } },
+    )
 }

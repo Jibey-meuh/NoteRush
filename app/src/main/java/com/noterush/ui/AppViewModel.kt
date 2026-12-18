@@ -66,6 +66,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val storage = Storage(app)
 
     private val _flute = MutableStateFlow(storage.loadFlute())
+    /** Tous les instruments du profil, et l'indice de celui qui est joué (son FluteConfig est dans _flute). */
+    private val _fluteList = MutableStateFlow(storage.loadFluteList())
+    val fluteList: StateFlow<List<FluteConfig>> = _fluteList.asStateFlow()
+    private var fluteIdx = storage.loadFluteIndex().coerceIn(0, (_fluteList.value.size - 1).coerceAtLeast(0))
+    val fluteIndex: Int get() = fluteIdx
     val flute: StateFlow<FluteConfig> = _flute.asStateFlow()
 
     private val _progress = MutableStateFlow(storage.loadProgress())
@@ -194,6 +199,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         storage.profile = id
         _activeProfile.value = id
         _flute.value = storage.loadFlute()
+        _fluteList.value = storage.loadFluteList()
+        fluteIdx = storage.loadFluteIndex().coerceIn(0, (_fluteList.value.size - 1).coerceAtLeast(0))
         _sheets.value = storage.loadSheets()
         _scores.value = _sheets.value.map { it.toFluteScore(_flute.value) }
         _progress.value = storage.loadProgress()
@@ -430,6 +437,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val pitchStabilizer = com.noterush.core.PitchStabilizer()
 
     fun updateFlute(c: FluteConfig) {
+        _flute.value = c; storage.saveFlute(c)
+        _fluteList.value = _fluteList.value.toMutableList().also { if (fluteIdx in it.indices) it[fluteIdx] = c }
+        storage.saveFluteList(_fluteList.value)
+        _scores.value = _sheets.value.map { it.toFluteScore(c) }
+    }
+
+    /** Ajoute un instrument au profil et le choisit. */
+    fun addFlute(c: FluteConfig) {
+        stopListening()
+        _fluteList.value = _fluteList.value + c
+        fluteIdx = _fluteList.value.lastIndex
+        storage.saveFluteList(_fluteList.value); storage.saveFluteIndex(fluteIdx)
+        selectFluteInternal(c)
+    }
+
+    /** Choisit l'instrument joué (ses doigtés et sa tonalité). */
+    fun switchFlute(i: Int) {
+        val c = _fluteList.value.getOrNull(i) ?: return
+        if (i == fluteIdx) return
+        stopListening()
+        fluteIdx = i; storage.saveFluteIndex(i)
+        selectFluteInternal(c)
+    }
+
+    /** Retire l'instrument [i] (il faut en garder au moins un). */
+    fun removeFlute(i: Int) {
+        if (_fluteList.value.size <= 1 || i !in _fluteList.value.indices) return
+        _fluteList.value = _fluteList.value.filterIndexed { j, _ -> j != i }
+        storage.saveFluteList(_fluteList.value)
+        val next = if (i <= fluteIdx) (fluteIdx - 1).coerceAtLeast(0) else fluteIdx
+        fluteIdx = next; storage.saveFluteIndex(next)
+        selectFluteInternal(_fluteList.value[next])
+    }
+
+    private fun selectFluteInternal(c: FluteConfig) {
         _flute.value = c; storage.saveFlute(c)
         _scores.value = _sheets.value.map { it.toFluteScore(c) }
     }

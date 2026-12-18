@@ -32,7 +32,7 @@ class Storage(context: Context) {
 
     /** Efface toutes les données d'un profil. */
     fun deleteProfileData(id: String) {
-        prefs.edit().apply { listOf("flute", "scores", "progress", "extraTunes", "sheets", "instruments").forEach { remove(k(it, id)) } }.apply()
+        prefs.edit().apply { listOf("flute", "fluteList", "fluteIndex", "scores", "progress", "extraTunes", "sheets", "instruments").forEach { remove(k(it, id)) } }.apply()
     }
     /** Prépare un nouveau profil avec cette flûte et ces partitions. */
     fun initProfile(id: String, flute: FluteConfig, scores: List<Score>) {
@@ -41,6 +41,12 @@ class Storage(context: Context) {
 
     fun loadFlute(): FluteConfig = load(k("flute")) { FluteConfig() }
     fun saveFlute(c: FluteConfig) = save(k("flute"), c)
+
+    /** Plusieurs instruments pour un même profil (flûtes, tin whistle…). L'instrument actif est aussi dans « flute ». */
+    fun loadFluteList(): List<FluteConfig> = load(k("fluteList")) { listOf(loadFlute()) }.ifEmpty { listOf(loadFlute()) }
+    fun saveFluteList(l: List<FluteConfig>) = save(k("fluteList"), l)
+    fun loadFluteIndex(): Int = load(k("fluteIndex")) { 0 }
+    fun saveFluteIndex(i: Int) = save(k("fluteIndex"), i)
 
     fun loadScores(): List<Score> = load(k("scores")) { SampleScores.all }
 
