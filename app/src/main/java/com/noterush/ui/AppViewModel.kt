@@ -427,6 +427,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var listenJob: Job? = null
     private var smoothedHz: Double? = null
+    private val pitchStabilizer = com.noterush.core.PitchStabilizer()
 
     fun updateFlute(c: FluteConfig) {
         _flute.value = c; storage.saveFlute(c)
@@ -460,12 +461,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 PitchListener.readings({ _settings.value.minRms }, { buf -> if (takeOn) synchronized(takeChunks) { if (takeChunks.size < MAX_TAKE_CHUNKS) takeChunks += buf } }, minHz, maxHz).collect { r ->
                     // Léger lissage pour un affichage stable, remis à zéro si la note change franchement
-                    val hz = r.hz?.let { new ->
-                        val prev = smoothedHz
-                        if (prev == null || kotlin.math.abs(NoteMatcher.centsBetween(new, prev)) > 60) new
-                        else prev * 0.6 + new * 0.4
-                    }
-                    smoothedHz = hz
+                    // Filtre les pics et les erreurs d'octave de la détection (voir PitchStabilizer)
+                    val hz = pitchStabilizer.feed(r.hz)
                     val match = hz?.let { NoteMatcher.match(it, listenAs ?: _flute.value, _settings.value.toleranceCents) }
                     _live.value = LiveState(true, hz, r.rms, match)
                 }
@@ -480,6 +477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         listenJob = null
         listenAs = null
         smoothedHz = null
+        pitchStabilizer.reset()
         _live.value = LiveState()
     }
 

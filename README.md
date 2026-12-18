@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.4.3
+- Justesse de la voix : les pics et les erreurs d'octave de la détection sont ignorés (un saut n'est accepté que s'il se confirme à la mesure suivante), et la courbe est lissée. Valable pour la voix comme pour la flûte.
+
 ## Version 0.4.2
 - Lecture d'une photo de partition : l'IA compte d'abord les lignes de musique, puis lit chaque ligne séparément (avec la clé et l'armure), et on recolle le tout. Les longues partitions ne sont plus coupées. Si une ligne reste illisible, l'app le dit.
 
