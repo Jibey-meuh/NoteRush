@@ -12,6 +12,13 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.7.0
+- Photos de partitions : lues par Google Gemini Flash (modèle gemini-3.8-flash, avec repli sur 3.6). Dans Réglages › IA, tu peux mettre ta clé gratuite Gemini, avec un bouton « 🔑 Obtenir ma clé gratuite ». Sans clé, l'IA intégrée sert de secours.
+- Inventer un air : gpt-oss de Groq, au choix facile, moyen ou difficile, avec les notes de ta flûte.
+- Airs faciles : la recherche standard (thesession.org) passe en premier, l'IA seulement en secours. Les airs trouvés sont gardés tels quels, sans remplacer les notes, et peuvent être ajoutés au répertoire même s'ils ne sont pas jouables tels quels.
+- « Idées pour ma flûte » et « Recherche » ne forment plus qu'un seul bouton : « ✨ Idées et recherche ».
+- Le répertoire affiche les favoris en premier.
+
 ## Version 0.6.1
 - « 🎵 Démarrer à la 1re note » (lecture de partition) : la partition attend que tu chantes ou joues la première note, puis démarre sans décompte.
 

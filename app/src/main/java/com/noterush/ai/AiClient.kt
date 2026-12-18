@@ -62,9 +62,22 @@ object AiClient {
     private fun need(s: AppSettings) = configFor(s)
         ?: throw AiError("L'IA n'est pas disponible dans cette version de l'app.")
 
+    /** Texte (inventer un air, etc.) : toujours gpt-oss-120b sur Groq. */
     suspend fun ask(s: AppSettings, prompt: String): String = run(need(s), prompt, null)
 
-    suspend fun readImage(s: AppSettings, prompt: String, jpegBase64: String): String = run(need(s), prompt, jpegBase64)
+    /** Photos de partitions : Gemini Flash si l'utilisateur a mis sa clé, sinon l'IA intégrée (Groq). */
+    suspend fun readImage(s: AppSettings, prompt: String, jpegBase64: String): String {
+        val gk = s.geminiApiKey.trim()
+        if (gk.isNotBlank()) {
+            val raw = try { GeminiClient.readPhoto(gk, prompt, jpegBase64) }
+                catch (e: GeminiClient.GeminiException) { throw AiError(e.message ?: "Erreur Gemini") }
+            return clean(raw)
+        }
+        return run(need(s), prompt, jpegBase64)
+    }
+
+    /** Vrai si l'app peut lire les photos (clé Gemini perso ou IA intégrée). */
+    fun canReadPhotos(s: AppSettings) = s.geminiApiKey.isNotBlank() || available(s)
 
     private suspend fun run(c: AiConfig, prompt: String, image: String?): String {
         val raw = if (c.provider == AiProvider.GEMINI) {

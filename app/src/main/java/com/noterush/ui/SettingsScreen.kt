@@ -39,6 +39,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val flute by vm.flute.collectAsStateWithLifecycle()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var pickLane by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
     val laneSwaras = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
 
@@ -117,10 +118,28 @@ fun SettingsScreen(vm: AppViewModel) {
             Switch(checked = s.showFingeringsInPlay, onCheckedChange = { vm.updateSettings(s.copy(showFingeringsInPlay = it)) })
         }
 
-        Text("IA (photos de partitions, recherche d'airs)", style = MaterialTheme.typography.titleMedium)
+        Text("IA", style = MaterialTheme.typography.titleMedium)
         Text(
-            if (com.noterush.ai.AiClient.available(s)) "L'app utilise l'IA gratuite de Groq, déjà intégrée : rien à régler."
-            else "L'IA n'est pas disponible dans cette version de l'app.",
+            "Lecture des photos de partitions : Google Gemini Flash, avec ta clé gratuite. " +
+                "Inventer des airs et chercher : l'IA gratuite de Groq, déjà intégrée.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val keyState = androidx.compose.runtime.remember(s.geminiApiKey) { androidx.compose.runtime.mutableStateOf(s.geminiApiKey) }
+        androidx.compose.material3.OutlinedTextField(
+            value = keyState.value, onValueChange = { keyState.value = it.trim() },
+            label = { Text("Ma clé Gemini (facultatif)") }, singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedButton(onClick = {
+                uriHandler.openUri("https://aistudio.google.com/apikey")
+            }) { Text("🔑 Obtenir ma clé gratuite") }
+            androidx.compose.material3.Button(onClick = { vm.updateSettings(s.copy(geminiApiKey = keyState.value)) }) { Text("Enregistrer") }
+        }
+        Text(
+            if (s.geminiApiKey.isNotBlank()) "✓ Clé Gemini enregistrée : les photos sont lues par Gemini Flash."
+            else "Sans clé, les photos sont lues par l'IA intégrée (moins fiable sur les longues partitions).",
             style = MaterialTheme.typography.bodySmall,
         )
     }

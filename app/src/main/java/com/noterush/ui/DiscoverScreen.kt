@@ -95,12 +95,14 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
         if (play) onPlay(scores.size)
     }
 
+    /** Partition trouvée en ligne : gardée telle quelle, seul son niveau est évalué. */
     fun fitRow(row: OnlineRow): OnlineRow {
         val m = row.tune.melody ?: return row
-        return runCatching { Repertoire.evaluate(m, flute) }
-            .fold({ (f, l) -> row.copy(fitted = f, level = l) }, { row.copy(error = "Notes illisibles") })
+        return runCatching {
+            val direct = com.noterush.core.Transposer.direct(m, flute)
+            row.copy(fitted = direct, level = Repertoire.evaluate(m, flute).second)
+        }.getOrElse { row.copy(error = "Notes illisibles") }
     }
-
     fun searchSession() {
         if (query.isBlank()) return
         scope.launch {
@@ -120,48 +122,41 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
     }
 
     /** Va chercher d'autres airs faciles et libres, garde seulement ceux jouables avec la flûte. */
+    /** Recherche standard d'abord (thesession.org) ; l'IA ne sert qu'en secours. Les airs sont ajoutés tels quels. */
     fun findMoreEasy() {
         scope.launch {
             message = null
             val known = tunes.map { it.score.title }
             val found = ArrayList<com.noterush.core.Melody>()
+            busy = "Recherche d'airs simples sur The Session…"
+            val queries = listOf("waltz", "polka", "air", "march", "lullaby", "slow air")
+            val q = queries[(extraTunes.size / 3) % queries.size]
             runCatching {
-                if (com.noterush.ai.AiClient.available(settings)) {
-                    busy = "L'IA cherche des airs faciles du domaine public…"
-                    val pitches = flute.fingerings.filter { f -> f.holes.none { it == com.noterush.core.HoleState.HALF } }
-                        .map { flute.saMidi + it.semitonesFromSa }.distinct().sorted()
-                        .joinToString(" ") { com.noterush.core.NoteNames.midiName(it) }
-                    val q = "very easy beginner melodies (children's songs, old popular songs, folk songs from around the world) " +
-                        "with a small range, that can be played using only these pitches after transposition: $pitches. " +
-                        "Different from: " + known.joinToString(", ")
-                    TuneSearch.searchAi(settings, q).mapNotNullTo(found) { it.melody }
-                } else {
-                    val queries = listOf("waltz", "polka", "air", "march", "lullaby", "slow air")
-                    val q = queries[(extraTunes.size / 3) % queries.size]
-                    busy = "Recherche d'airs simples sur The Session…"
-                    val list = TuneSearch.searchSession(q).filter { t -> known.none { it.equals(t.title, true) } }.take(8)
-                    list.forEachIndexed { i, t ->
-                        busy = "Vérification des airs ${i + 1}/${list.size}…"
-                        runCatching { TuneSearch.loadSession(t) }.getOrNull()?.melody?.let { found += it }
-                    }
+                val list = TuneSearch.searchSession(q).filter { t -> known.none { it.equals(t.title, true) } }.take(8)
+                list.forEachIndexed { i, t ->
+                    busy = "Vérification des airs ${i + 1}/${list.size}…"
+                    runCatching { TuneSearch.loadSession(t) }.getOrNull()?.melody?.let { found += it }
                 }
             }.onFailure { message = it.message }
-            val keep = found.filter { m ->
-                m.notes.size <= 90 && runCatching { Repertoire.evaluate(m, flute).second }.getOrNull()
-                    .let { it != null && it != Playability.NO }
+            if (found.isEmpty() && com.noterush.ai.AiClient.available(settings)) {
+                busy = "Rien en accès libre : l'IA propose un air facile…"
+                runCatching {
+                    val pitches = flute.fingerings.map { flute.saMidi + it.semitonesFromSa }.distinct().sorted()
+                        .joinToString(" ") { com.noterush.core.NoteNames.midiName(it) }
+                    val prompt = "very easy beginner melodies (public domain folk or children's songs) with a small range, " +
+                        "that can be played using only these pitches: $pitches. Different from: " + known.joinToString(", ")
+                    TuneSearch.searchAi(settings, prompt).mapNotNullTo(found) { it.melody }
+                }.onFailure { message = it.message }
             }
-            if (found.isNotEmpty() && keep.isEmpty() && message == null) message =
-                "J'ai trouvé ${found.size} air(s) (${found.joinToString(", ") { it.title }}), mais il leur manque des notes sur votre flûte. " +
-                    "Vérifiez « Ma flûte » : il faut au moins une octave complète de Sa à Sa'."
-            vm.addExtraTunes(keep.map { Repertoire.toCSargam(it) })
-            if (message == null) message = if (keep.isEmpty()) "Pas de nouvel air jouable trouvé cette fois. Réessayez : la recherche change à chaque fois."
-                else "${keep.size} nouvel${if (keep.size > 1) "s" else ""} air${if (keep.size > 1) "s" else ""} facile${if (keep.size > 1) "s" else ""} ajouté${if (keep.size > 1) "s" else ""} à la liste ✓" +
-                    if (!com.noterush.ai.AiClient.available(settings)) "" else ""
             busy = null
+            val keep = found.filter { it.notes.size <= 90 }.map { com.noterush.core.Transposer.direct(it, flute).score }
+            vm.addExtraTunes(keep)
+            if (message == null) message = if (keep.isEmpty()) "Rien de nouveau trouvé cette fois. Réessayez : la recherche change à chaque fois."
+                else "${keep.size} nouvel${if (keep.size > 1) "s" else ""} air${if (keep.size > 1) "s" else ""} ajouté${if (keep.size > 1) "s" else ""} à la liste ✓"
         }
     }
-
     val invented = remember { mutableStateListOf<Suggestion>() }
+    var inventLevel by remember { mutableIntStateOf(0) }
 
     /** Fait inventer un air facile par l'IA avec les notes de la flûte (tirage au sort si l'IA ne répond pas). */
     fun inventTune() {
@@ -171,7 +166,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                 if (!com.noterush.ai.AiClient.available(settings)) error("IA indisponible")
                 busy = "L'IA invente un air facile pour ta flûte…"
                 val seed = kotlin.random.Random.nextInt(1, 100000)
-                val answer = com.noterush.ai.AiClient.ask(settings, com.noterush.core.TuneMaker.prompt(flute, seed))
+                val answer = com.noterush.ai.AiClient.ask(settings, com.noterush.core.TuneMaker.prompt(flute, seed, inventLevel))
                 com.noterush.core.TuneMaker.fromAi(com.noterush.ai.AiClient.clean(answer), flute)
             }.getOrElse {
                 message = "L'IA n'a pas pu répondre (${it.message}) : voici un air tiré au sort à la place."
@@ -180,7 +175,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
             busy = null
             val score = sheet.toFluteScore(flute)
             val level = runCatching { Repertoire.evaluate(sheet.toMelody(), flute).second }.getOrDefault(Playability.OK)
-            invented.add(0, Suggestion(score, level, "Air original inventé pour ta flûte, avec ses notes faciles.", false))
+            invented.add(0, Suggestion(score, level, "Air original, niveau ${com.noterush.core.TuneMaker.LEVELS[inventLevel]}, avec les notes de ta flûte.", false))
             if (message == null) message = "« ${score.title} » est prêt, juste en dessous ✓"
         }
     }
@@ -215,8 +210,9 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                 when (tab) {
                     0, 1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (tab == 0) item {
+                            Seg(listOf("Facile", "Moyen", "Difficile"), inventLevel, { inventLevel = it }, Modifier.fillMaxWidth())
                             androidx.compose.material3.Button(enabled = busy == null, onClick = ::inventTune, modifier = Modifier.fillMaxWidth()) {
-                                Text("🎲 Inventer un air facile pour ma flûte")
+                                Text("🎲 Inventer un air ${com.noterush.core.TuneMaker.LEVELS[inventLevel]} pour ma flûte")
                             }
                             OutlinedButton(enabled = busy == null, onClick = ::findMoreEasy, modifier = Modifier.fillMaxWidth()) {
                                 Text("🔄 Chercher d'autres airs faciles et libres")
@@ -343,12 +339,11 @@ private fun SuggestionCard(s: Suggestion, settings: com.noterush.data.AppSetting
         Text(s.score.title, fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.ink)
         LevelBadge(s.level)
         if (s.detail.isNotBlank()) Text(s.detail, fontSize = 13.sp, color = bc.ink)
-        if (s.level != Playability.NO) {
-            Text(NoteNames.preview(SargamParser.parse(s.score.text), saMidi, settings.naming, max = 16), fontSize = 13.sp, color = bc.ink)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onAdd(s.score, true) }) { Text("▶ Jouer") }
-                OutlinedButton(onClick = { onAdd(s.score, false) }) { Text("+ Au répertoire") }
-            }
+        if (s.level == Playability.NO) Text("Pas jouable tel quel sur ta flûte, mais tu peux l'ajouter au répertoire.", fontSize = 12.sp, color = bc.ink)
+        Text(NoteNames.preview(SargamParser.parse(s.score.text), saMidi, settings.naming, max = 16), fontSize = 13.sp, color = bc.ink)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onAdd(s.score, true) }) { Text("▶ Jouer") }
+            OutlinedButton(onClick = { onAdd(s.score, false) }) { Text("+ Au répertoire") }
         }
     }
 }
@@ -365,12 +360,11 @@ private fun OnlineCard(row: OnlineRow, onAdd: (Score, Boolean) -> Unit) {
             else -> {
                 LevelBadge(row.level)
                 row.fitted?.let { f ->
-                    Text(f.report(), fontSize = 13.sp, color = bc.ink)
-                    if (row.level != Playability.NO) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (row.level == Playability.NO) Text("Pas jouable tel quel sur ta flûte, mais tu peux l'ajouter au répertoire.", fontSize = 12.sp, color = bc.ink)
+                    Text("Partition gardée telle qu'elle est écrite.", fontSize = 13.sp, color = bc.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onAdd(f.score.copy(title = row.tune.title), true) }) { Text("▶ Jouer") }
                         OutlinedButton(onClick = { onAdd(f.score.copy(title = row.tune.title), false) }) { Text("+ Au répertoire") }
-                    } else OutlinedButton(onClick = { onAdd(f.score.copy(title = row.tune.title), false) }) {
-                        Text("Ajouter quand même (notes remplacées)")
                     }
                 }
             }

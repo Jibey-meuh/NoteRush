@@ -113,8 +113,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             Seg(listOf("Toutes", "★ Favorites"), if (onlyFavorites) 1 else 0, { onlyFavorites = it == 1 }, Modifier.fillMaxWidth())
             Button(onClick = { composing = -1 }) { Text("+ Composer une partition") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { discover = 0 }) { Text("✨ Idées pour ma flûte") }
-                OutlinedButton(onClick = { discover = 2 }) { Text("🔎 Chercher en ligne") }
+                OutlinedButton(onClick = { discover = 0 }) { Text("✨ Idées et recherche") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Importer un fichier") }
@@ -139,7 +138,9 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        // Favoris d'abord, puis le reste dans l'ordre de la bibliothèque
         val shown = scores.indices.filter { !onlyFavorites || sheets.getOrNull(it)?.favorite == true }
+            .sortedBy { if (sheets.getOrNull(it)?.favorite == true) 0 else 1 }
         if (shown.isEmpty() && onlyFavorites) item {
             Text("Aucune partition favorite pour l'instant. Touchez ☆ sur une partition pour l'ajouter ici.", style = MaterialTheme.typography.bodyMedium)
         }

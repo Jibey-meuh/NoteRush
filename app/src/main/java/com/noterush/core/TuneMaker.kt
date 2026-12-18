@@ -15,17 +15,25 @@ object TuneMaker {
         return (easy.ifEmpty { flute.fingerings }).map { flute.saMidi + it.semitonesFromSa }.distinct().sorted()
     }
 
-    /** Consigne pour l'IA. */
-    fun prompt(flute: FluteConfig, seed: Int): String {
+    /** Niveaux proposés : facile, moyen, difficile. */
+    val LEVELS = listOf("facile", "moyen", "difficile")
+
+    /** Consigne pour l'IA, selon le niveau (0 = facile, 1 = moyen, 2 = difficile). */
+    fun prompt(flute: FluteConfig, seed: Int, level: Int = 0): String {
+        val lv = LEVELS[level.coerceIn(0, 2)]
+        val shape = when (lv) {
+            "facile" -> "8 bars of 4/4 (32 beats), mostly stepwise motion, small leaps only, durations 1, 2 and 0.5 beats, one octave at most"
+            "moyen" -> "16 bars of 4/4 (64 beats) in two phrases, stepwise motion with leaps of a third or a fifth, eighth notes (0.5) allowed, a repeated phrase"
+            else -> "16 to 24 bars of 4/4, more leaps, syncopation (off-beat notes), dotted rhythms (1.5), phrases that come back with variations"
+        }
         val pitches = easyPitches(flute)
         val tonic = pitches.firstOrNull { (it - flute.saMidi) % 12 == 0 } ?: pitches.first()
         val moods = listOf("joyeux", "doux", "dansant", "berceuse", "marche", "rêveur", "celtique", "printanier")
         return """
             Compose an ORIGINAL, very easy melody for a beginner flute player (not an existing song).
-            Mood: ${moods[Math.floorMod(seed, moods.size)]}. Random seed: $seed.
+            Level: $lv. Mood: ${moods[Math.floorMod(seed, moods.size)]}. Random seed: $seed.
             Use ONLY these pitches: ${pitches.joinToString(" ") { SimpleCode.noteName(it) }}.
-            Rules: 8 bars of 4/4 (32 beats), mostly stepwise motion, small leaps only, range of at most one octave,
-            durations 0.5, 1 or 2 beats, a repeated phrase is welcome, start and end on ${SimpleCode.noteName(tonic)}.
+            Rules: $shape, start and end on ${SimpleCode.noteName(tonic)}.
             Answer only with JSON: {"title": "short original French title", "bpm": 80, "code": "notes separated by spaces, e.g. E4 F#4 G4:2 | A4 G4 F#4 E4:2"}.
         """.trimIndent()
     }

@@ -25,6 +25,19 @@ object GeminiClient {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Modèles Flash essayés dans l'ordre (le premier qui répond est gardé). */
+    val FLASH_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash")
+
+    /** Lit une image avec le premier modèle Flash disponible. */
+    suspend fun readPhoto(apiKey: String, prompt: String, jpegBase64: String): String {
+        var last: GeminiException? = null
+        for (m in FLASH_MODELS) {
+            try { return readImage(apiKey, m, prompt, jpegBase64) }
+            catch (e: GeminiException) { last = e; if (e.message?.contains("introuvable") != true) throw e }
+        }
+        throw last ?: GeminiException("Aucun modèle Gemini disponible.")
+    }
+
     /** Pose une question en texte seul (sans image). */
     suspend fun ask(apiKey: String, model: String, prompt: String): String = readImage(apiKey, model, prompt, null)
 
@@ -85,7 +98,7 @@ object GeminiClient {
         400 -> if (body.contains("API_KEY_INVALID") || body.contains("API key not valid"))
             "Clé invalide : vérifiez-la dans Réglages › IA." else "Requête refusée par Google (code 400)."
         401, 403 -> "Clé refusée par Google : vérifiez-la dans Réglages › IA."
-        404 -> "Modèle d'IA introuvable : remettez « gemini-2.5-flash » dans Réglages › IA."
+        404 -> "Modèle d'IA introuvable."
         429 -> "Limite gratuite atteinte pour le moment. Réessayez dans une minute (ou demain)."
         else -> "Erreur de Google (code $code). Réessayez plus tard."
     }

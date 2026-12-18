@@ -86,10 +86,14 @@ object Repertoire {
 
     /** Airs faciles (ceux de l'app + [extra] trouvés en ligne, écrits avec Sa = Do), du plus facile au moins facile. */
     fun tunes(flute: FluteConfig, extra: List<Score> = emptyList()): List<Suggestion> =
-        (tunes + extra.map { Triple(it.title, it.bpm, it.text) }).map { (title, bpm, text) ->
-        val (fitted, level) = evaluate(melodyFromSargam(title, bpm, text), flute)
-        Suggestion(fitted.score.copy(title = title), level, fitted.report(), false)
-    }.sortedBy { it.level.rank }
+        (tunes.map { (title, bpm, text) ->
+            val (fitted, level) = evaluate(melodyFromSargam(title, bpm, text), flute)
+            Suggestion(fitted.score.copy(title = title), level, fitted.report(), false)
+        } + extra.map { s ->
+            // Partition trouvée en ligne : gardée telle quelle, sans remplacer les notes
+            val level = runCatching { evaluate(melodyFromSargam(s.title, s.bpm, s.text), flute).second }.getOrDefault(Playability.NO)
+            Suggestion(s, level, "Partition gardée telle qu'elle est écrite.", false)
+        }).sortedBy { it.level.rank }
 
     /** Gammes et exercices réalisables avec les notes de la flûte (Sa à Sa' au minimum). */
     fun scales(flute: FluteConfig): List<Suggestion> {
