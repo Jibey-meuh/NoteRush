@@ -1,13 +1,15 @@
 package com.noterush.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -199,8 +202,12 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
                     m?.let { NoteNames.western(it.roundToInt(), settings.naming) } ?: "…",
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 56.sp, color = col,
                 )
-                if (cents != null) Text((if (cents > 0) "+" else "") + "${cents.roundToInt()} cents · " +
-                    if (abs(cents) <= 40) "juste ✓" else if (cents > 0) "trop haut" else "trop bas", fontSize = 14.sp, color = col)
+                if (cents != null) {
+                    AccordeurGauge(cents, col)
+                    Text((if (cents > 0) "+" else "") + "${cents.roundToInt()} cents · " +
+                        when { abs(cents) <= 40 -> "juste ✓"; cents > 0 -> "trop haut : baisse un peu"; else -> "trop bas : monte un peu" },
+                        fontSize = 15.sp, color = col, fontWeight = FontWeight.Bold)
+                }
                 live.error?.let { Text(it, color = bc.hot) }
             }
         }
@@ -209,6 +216,33 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
                 "Justesse : $it %" + when { it >= 85 -> " 🥇 Bravo !"; it >= 70 -> " 🥈 Très bien"; it >= 50 -> " 🥉 Continue"; else -> " : recommence doucement" },
                 fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = bc.num,
             )
+        }
+    }
+}
+
+/**
+ * Visuel d'accordeur : une aiguille sur une échelle de -50 à +50 cents.
+ * Au centre, la zone verte est juste ; à gauche, « trop bas » ; à droite, « trop haut ».
+ */
+@Composable
+private fun AccordeurGauge(cents: Double, color: Color) {
+    val bc = LocalNoteRush.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("◀ trop bas", fontSize = 12.sp, color = bc.ink)
+            Text("trop haut ▶", fontSize = 12.sp, color = bc.ink)
+        }
+        Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+            val w = size.width; val h = size.height
+            // Zones : rouge / orange / vert au centre / orange / rouge
+            val zone = { from: Float, to: Float, c: Color -> drawRect(c, topLeft = Offset(w * from, h * 0.35f), size = androidx.compose.ui.geometry.Size(w * (to - from), h * 0.3f)) }
+            zone(0f, 0.2f, Color(0xFFD32F2F)); zone(0.2f, 0.35f, Color(0xFFF9A825))
+            zone(0.35f, 0.65f, Color(0xFF2E7D32))
+            zone(0.65f, 0.8f, Color(0xFFF9A825)); zone(0.8f, 1f, Color(0xFFD32F2F))
+            drawLine(Color.Black, Offset(w / 2, h * 0.1f), Offset(w / 2, h * 0.9f), 3f)
+            val x = w * (0.5f + cents.coerceIn(-50.0, 50.0).toFloat() / 100f)
+            drawCircle(Color.White, 13f, Offset(x, h / 2))
+            drawCircle(color, 10f, Offset(x, h / 2))
         }
     }
 }

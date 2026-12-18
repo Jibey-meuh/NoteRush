@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.5.1
+- Exercices de voix : visuel d'accordeur (aiguille de -50 à +50 cents, zone verte au centre) et indication « trop haut : baisse un peu » / « trop bas : monte un peu ».
+
 ## Version 0.5.0
 - Plusieurs instruments pour un même profil : dans « Ma flûte », la barre « Mes instruments » permet d'ajouter une flûte, une tin whistle, une traversière ou une flûte à bec, d'en choisir un (il sert au jeu et à l'accordeur), ou d'en retirer un. Les partitions sont communes à tous les instruments.
 
