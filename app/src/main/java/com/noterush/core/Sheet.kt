@@ -38,8 +38,13 @@ data class Sheet(
     val notes: List<MusicNote> = emptyList(),
     val favorite: Boolean = false,
     val origin: SheetOrigin = SheetOrigin.MINE,
+    /** Difficulté choisie dans l'éditeur (0 facile, 1 moyen, 2 difficile) ; null = estimée automatiquement. */
+    val level: Int? = null,
 ) {
     val pitched: List<Int> get() = notes.mapNotNull { it.midi }
+
+    /** Difficulté affichée : celle choisie, sinon une estimation (nombre de notes, étendue, notes rapides, sauts). */
+    val difficulty: Int get() = level ?: SheetLevel.estimate(this)
     val lowest: Int? get() = pitched.minOrNull()
     val highest: Int? get() = pitched.maxOrNull()
     val hasLyrics: Boolean get() = notes.any { !it.lyric.isNullOrBlank() }
@@ -105,6 +110,7 @@ data class Sheet(
             val keepLyrics = fresh.notes.size == old.notes.size
             return fresh.copy(
                 favorite = old.favorite,
+                level = old.level,
                 notes = if (keepLyrics) fresh.notes.mapIndexed { i, n -> n.copy(lyric = old.notes[i].lyric) } else fresh.notes,
             )
         }
@@ -214,5 +220,29 @@ object SimpleCode {
         }
         if (notes.none { it.midi != null }) throw CodeException("Aucune note trouvée")
         return Sheet(id = id, title = title, bpm = bpm.coerceIn(20, 300), notes = notes, origin = origin)
+    }
+}
+
+/** Niveau d'une partition : 0 facile 🟢, 1 moyen 🟡, 2 difficile 🔴. */
+object SheetLevel {
+    val labels = listOf("Facile", "Moyen", "Difficile")
+    val emojis = listOf("🟢", "🟡", "🔴")
+
+    fun label(level: Int) = emojis[level.coerceIn(0, 2)] + " " + labels[level.coerceIn(0, 2)]
+
+    fun estimate(sheet: Sheet): Int {
+        val p = sheet.pitched
+        if (p.isEmpty()) return 0
+        val range = p.max() - p.min()
+        val short = sheet.notes.count { it.midi != null && it.beats < 1.0 }.toDouble() / p.size
+        val leaps = p.zipWithNext().count { (a, b) -> kotlin.math.abs(a - b) > 4 }.toDouble() / maxOf(1, p.size - 1)
+        var score = 0
+        if (p.size > 40) score++
+        if (p.size > 90) score++
+        if (range > 12) score++
+        if (short > 0.3) score++
+        if (leaps > 0.15) score++
+        if (sheet.bpm > 130) score++
+        return when { score <= 1 -> 0; score <= 3 -> 1; else -> 2 }
     }
 }

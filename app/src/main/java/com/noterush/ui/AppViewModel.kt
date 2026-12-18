@@ -166,6 +166,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Duplique la partition [idx] (la copie est placée juste après). */
+    /** Règle la difficulté de la partition [idx] (null = automatique). */
+    fun setLevel(idx: Int, level: Int?) =
+        setSheets(_sheets.value.mapIndexed { j, sh -> if (j == idx) sh.copy(level = level) else sh })
+
+    /** Supprime plusieurs partitions d'un coup (par identifiant). */
+    fun deleteSheets(ids: Set<String>) = setSheets(_sheets.value.filter { it.id !in ids })
+
     fun duplicateScore(idx: Int) {
         val sh = _sheets.value.getOrNull(idx) ?: return
         val copy = sh.copy(id = com.noterush.core.Sheet.newId(), title = sh.title + " (copie)", favorite = false,

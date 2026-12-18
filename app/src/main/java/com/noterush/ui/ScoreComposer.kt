@@ -95,7 +95,9 @@ private data class Choice(val swara: Swara?, val octave: Int, val fingering: Fin
 fun ScoreComposer(
     vm: AppViewModel,
     initial: Score,
-    onSave: (Score) -> Unit,
+    initialLevel: Int? = null,
+    autoLevel: Int = 0,
+    onSave: (Score, Int?) -> Unit,
     onDelete: (() -> Unit)?,
     onOpenText: (Score) -> Unit,
     onClose: () -> Unit,
@@ -120,14 +122,30 @@ fun ScoreComposer(
     var addAt by remember { mutableStateOf<Double?>(null) }
     var dragBeat by remember { mutableDoubleStateOf(-1.0) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var level by remember { mutableStateOf(initialLevel) }   // null = automatique
+    val voiceMode = settings.voiceSelected
 
     val dur = DURATIONS[durIdx].second * if (dotted) 1.5 else 1.0
     val snap = SNAPS[snapIdx].second
-    val choices = remember(flute) {
+    // Notes jouables avec les trous de l'instrument choisi (mode « par trous »)
+    val holeChoices = remember(flute) {
         flute.fingerings.sortedWith(compareBy({ it.semitonesFromSa }, { it.breath }))
             .distinctBy { it.swara to it.octave }
             .map { Choice(it.swara, it.octave, it) }
     }
+    // N'importe quelle note (mode « par note ») : tous les demi-tons sur une large étendue
+    val noteChoices = remember(flute, voiceMode, settings.voiceLow, settings.voiceHigh) {
+        val rels = if (voiceMode) (settings.voiceLow - flute.saMidi)..(settings.voiceHigh - flute.saMidi)
+        else {
+            val fr = flute.fingerings.map { it.semitonesFromSa }
+            ((fr.minOrNull() ?: 0) - 5)..((fr.maxOrNull() ?: 24) + 5)
+        }
+        rels.map { r ->
+            val sw = Swara.fromSemitone(r); val oct = Math.floorDiv(r, 12)
+            Choice(sw, oct, if (voiceMode) null else flute.fingeringFor(sw, oct))
+        }
+    }
+    val choices = if (byHoles && !voiceMode) holeChoices else noteChoices
 
     fun current() = Score(title.ifBlank { "Ma partition" }, bpm, SargamParser.format(Composer.toScoreNotes(notes)).ifBlank { "_" })
     fun midiOf(sw: Swara, oct: Int) = flute.saMidi + sw.semitone + 12 * oct
@@ -142,7 +160,7 @@ fun ScoreComposer(
 
     // Géométrie partagée entre le dessin et le toucher
     val ppbDp = 72.dp
-    val steps = choices.mapNotNull { c -> c.swara?.let { SheetMusic.staffStep(midiOf(it, c.octave)) } } +
+    val steps = (if (voiceMode) noteChoices else holeChoices).mapNotNull { c -> c.swara?.let { SheetMusic.staffStep(midiOf(it, c.octave)) } } +
         notes.mapNotNull { n -> n.swara?.let { SheetMusic.staffStep(midiOf(it, n.octave)) } }
     val stepHi = maxOf(steps.maxOrNull() ?: 38, 39)
     val stepLo = minOf(steps.minOrNull() ?: 30, 29)
@@ -167,7 +185,7 @@ fun ScoreComposer(
                 OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Titre") }, modifier = Modifier.weight(1f))
                 Button(
                     enabled = notes.any { it.swara != null },
-                    onClick = { onSave(current()) },
+                    onClick = { onSave(current(), level) },
                     colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
                 ) { Text("Enregistrer") }
             }
@@ -182,8 +200,14 @@ fun ScoreComposer(
                 if (orientation != ActivityInfo.SCREEN_ORIENTATION_USER)
                     TextButton(onClick = { orientation = ActivityInfo.SCREEN_ORIENTATION_USER }) { Text("⟳ Auto", color = bc.ink) }
                 TextButton(onClick = { onOpenText(current()) }) { Text("Texte", color = bc.ink) }
-                if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("🗑", fontSize = 18.sp) }
             }
+            // Difficulté et suppression de la partition
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Niveau :", color = bc.ink, fontSize = 13.sp)
+                Seg(listOf("Auto " + com.noterush.core.SheetLevel.emojis[autoLevel.coerceIn(0, 2)]) + com.noterush.core.SheetLevel.labels.indices.map { com.noterush.core.SheetLevel.label(it) },
+                    (level ?: -1) + 1, { level = if (it == 0) null else it - 1 }, Modifier.weight(1f))
+            }
+            if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("🗑 Supprimer la partition", color = bc.hot) }
 
         }
         val staffBox: @Composable (Modifier) -> Unit = { m ->
@@ -376,7 +400,8 @@ fun ScoreComposer(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Ajouter à la fin :", color = bc.ink, fontSize = 13.sp)
-                Seg(listOf("Par note", "Par trous"), if (byHoles) 1 else 0, { byHoles = it == 1 }, Modifier.weight(1f))
+                if (voiceMode) Text("toutes les notes de ta tessiture", color = bc.ink, fontSize = 13.sp)
+                else Seg(listOf("Par note", "Par trous"), if (byHoles) 1 else 0, { byHoles = it == 1 }, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (choices + Choice(null, 0, null)).forEach { c ->
@@ -483,7 +508,7 @@ private fun ChoiceChip(
             Text(noteName(c), color = ink, fontSize = 11.sp)
         } else {
             Text(noteName(c), color = ink, fontWeight = FontWeight.Bold, fontFamily = Baloo, fontSize = 15.sp, textAlign = TextAlign.Center)
-            Text(holesLabel(c.fingering) + " trous", color = ink, fontSize = 11.sp)
+            Text(if (c.fingering != null) holesLabel(c.fingering) + " trous" else "pas de doigté", color = ink, fontSize = 11.sp)
         }
     }
 }
