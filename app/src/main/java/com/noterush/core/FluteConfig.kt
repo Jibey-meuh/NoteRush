@@ -48,6 +48,8 @@ enum class FluteType(val label: String, val holeCount: Int, val saMidi: Int, val
 @Serializable
 data class FluteConfig(
     val name: String = "Ma bansuri",
+    /** Identifiant de l'instrument (records et succès propres à chaque instrument). */
+    val uid: String = "main",
     val type: FluteType = FluteType.BANSURI_7,
     val holeCount: Int = 7,
     val saMidi: Int = 64,

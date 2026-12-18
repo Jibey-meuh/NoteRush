@@ -77,13 +77,22 @@ object Progress {
     /** Un morceau est « maîtrisé » quand on l'a joué jusqu'au bout avec 80 % de justesse et de rythme et 90 % des notes. */
     fun mastered(s: PlaySession) = s.finished && s.pitch >= 80 && s.rhythm >= 80 && s.notesOk * 10 >= s.notes * 9
 
+    /** Clé d'instrument : « voice » pour la voix, « flute:<identifiant> » pour chaque flûte (l'ancienne « flute » = flute:main). */
+    fun key(instrument: String): String = when {
+        instrument == "flute" -> "flute:main"
+        else -> instrument
+    }
+
+    /** Clé d'une flûte donnée. */
+    fun fluteKey(uid: String) = "flute:$uid"
+
     /** Meilleure séance par morceau et par instrument. */
     fun bestByTitle(d: ProgressData): List<PlaySession> =
-        d.sessions.groupBy { it.title to it.instrument }.map { (_, l) -> l.maxBy { it.points } }.sortedByDescending { it.points }
+        d.sessions.groupBy { it.title to key(it.instrument) }.map { (_, l) -> l.maxBy { it.points } }.sortedByDescending { it.points }
 
     /** Meilleure séance terminée sur ce morceau avec cet instrument (null = jamais terminé). */
     fun best(d: ProgressData, title: String, instrument: String): PlaySession? =
-        d.sessions.filter { it.title == title && it.instrument == instrument && it.finished }.maxByOrNull { it.points }
+        d.sessions.filter { it.title == title && key(it.instrument) == key(instrument) && it.finished }.maxByOrNull { it.points }
 
     /**
      * Médaille d'un morceau (comme dans Chantons) : bronze dès 50 %, argent dès 70 %, or dès 85 %,
@@ -95,7 +104,7 @@ object Progress {
         return when { m >= 85 -> "🥇"; m >= 70 -> "🥈"; m >= 50 -> "🥉"; else -> null }
     }
 
-    fun instrumentIcon(instrument: String) = if (instrument == "voice") "🎤" else "🪈"
+    fun instrumentIcon(instrument: String) = if (key(instrument) == "voice") "🎤" else "🪈"
 
     fun masteredTitles(d: ProgressData) = d.sessions.filter(::mastered).map { it.title }.toSet()
 
@@ -114,9 +123,26 @@ object Progress {
         DayBar(day, l.sumOf { it.seconds } / 60, l.filter { it.notes > 0 }.takeIf { it.isNotEmpty() }?.map(::accuracy)?.average()?.toInt())
     }
 
-    fun achievements(d: ProgressData, today: LocalDate): List<Achievement> {
+    /** Succès d'un instrument (ou de tous si [instrument] est null). */
+    /** Succès globaux : toutes voix et flûtes confondues. */
+    fun globalAchievements(d: ProgressData, today: LocalDate): List<Achievement> {
         val s = d.sessions
-        val minutes = totalMinutes(d)
+        val kinds = s.map { key(it.instrument) }.toSet()
+        val mastered = masteredTitles(d).size
+        fun a(id: String, icon: String, t: String, desc: String, ok: Boolean) = Achievement(id, icon, t, desc, ok)
+        return listOf(
+            a("g-duo", "🎤", "Voix et bambou", "Jouer avec la voix ET avec une flûte", "voice" in kinds && kinds.any { it.startsWith("flute") }),
+            a("g-poly2", "🎼", "Polyvalent", "Jouer avec 2 instruments différents", kinds.size >= 2),
+            a("g-poly3", "🎶", "Orchestre", "Jouer avec 3 instruments différents", kinds.size >= 3),
+            a("g-finish10", "🏅", "Dix morceaux finis", "Finir 10 morceaux, tous instruments confondus", s.count { it.finished } >= 10),
+            a("g-master3", "🎖️", "Trois morceaux maîtrisés", "Maîtriser 3 morceaux, tous instruments confondus", mastered >= 3),
+            a("g-hours3", "🕰️", "Trois heures de musique", "180 minutes de pratique, tous instruments confondus", totalMinutes(d) >= 180),
+        )
+    }
+
+    fun achievements(d: ProgressData, today: LocalDate, instrument: String? = null): List<Achievement> {
+        val s = if (instrument == null) d.sessions else d.sessions.filter { key(it.instrument) == key(instrument) }
+        val minutes = s.sumOf { it.seconds } / 60
         val bestStreak = bestStreak(d)
         val perfect = s.sumOf { it.perfect }
         val combo = s.maxOfOrNull { it.maxCombo } ?: 0

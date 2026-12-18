@@ -167,7 +167,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     fun saveSession(finished: Boolean) {
         if (recorded || playSeconds < 1.0) return
         recorded = true
-        newAchievements.addAll(vm.recordSession(score.title, scorer.summary(), playSeconds.toInt(), finished, if (voice) "voice" else "flute"))
+        newAchievements.addAll(vm.recordSession(score.title, scorer.summary(), playSeconds.toInt(), finished, if (voice) "voice" else com.noterush.core.Progress.fluteKey(flute.uid)))
     }
 
     fun resetAll() {

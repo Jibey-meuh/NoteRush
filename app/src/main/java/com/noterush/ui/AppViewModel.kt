@@ -81,16 +81,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Enregistre une séance de jeu et renvoie les succès qu'elle vient de débloquer.
      * Les séances trop courtes (moins de 3 notes jouées et 20 s) ne comptent pas.
      */
-    fun recordSession(title: String, s: com.noterush.core.PerformanceScorer.Summary, seconds: Int, finished: Boolean, instrument: String = "flute"):
+    fun recordSession(title: String, s: com.noterush.core.PerformanceScorer.Summary, seconds: Int, finished: Boolean, instrument: String = "flute:main"):
         List<com.noterush.core.Achievement> {
         if (s.played < 3 && seconds < 20) return emptyList()
         val today = java.time.LocalDate.now()
-        val before = com.noterush.core.Progress.achievements(_progress.value, today).filter { it.unlocked }.map { it.id }.toSet()
+        val before = unlockedIds(_progress.value, today, instrument)
         val session = com.noterush.core.PlaySession(today.toString(), title, s.total, s.pitchAvg, s.rhythmAvg,
             s.played, s.count, s.perfect, s.maxCombo, seconds, finished, instrument)
         val p = _progress.value.copy(sessions = (_progress.value.sessions + session).takeLast(3000))
         _progress.value = p; storage.saveProgress(p)
-        return com.noterush.core.Progress.achievements(p, today).filter { it.unlocked && it.id !in before }
+        val after = com.noterush.core.Progress.achievements(p, today, instrument).filter { it.unlocked } +
+            com.noterush.core.Progress.globalAchievements(p, today).filter { it.unlocked }
+        return after.filter { it.id !in before }
+    }
+
+    /** Identifiants des succès débloqués pour [instrument] et les succès globaux. */
+    fun unlockedIds(d: com.noterush.core.ProgressData, today: java.time.LocalDate, instrument: String?): Set<String> =
+        (com.noterush.core.Progress.achievements(d, today, instrument) + com.noterush.core.Progress.globalAchievements(d, today))
+            .filter { it.unlocked }.map { it.id }.toSet()
+
+    /** Écoute la voix pendant [seconds] secondes et renvoie les hauteurs chantées (en MIDI). */
+    suspend fun sampleVoice(seconds: Int, onTick: (Int) -> Unit = {}): List<Double> {
+        startListening(null, 65.0, 1100.0)
+        val out = ArrayList<Double>()
+        try {
+            val end = System.currentTimeMillis() + seconds * 1000L
+            while (System.currentTimeMillis() < end) {
+                _live.value.hz?.let { out += 69.0 + 12.0 * kotlin.math.ln(it / 440.0) / kotlin.math.ln(2.0) }
+                onTick(((end - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0))
+                kotlinx.coroutines.delay(30)
+            }
+        } finally { stopListening() }
+        return out
+    }
+
+    /** Crée une copie de la partition [idx] transposée dans la tessiture de voix. */
+    fun transposeForVoice(idx: Int): String? {
+        val sh = _sheets.value.getOrNull(idx) ?: return null
+        val st = _settings.value
+        val copy = com.noterush.core.VoiceFit.transpose(sh, st.voiceLow, st.voiceHigh)
+        setSheets(_sheets.value.toMutableList().also { it.add(idx + 1, copy) })
+        return "« ${copy.title} » ajoutée, dans ta tessiture (${st.voiceLow}–${st.voiceHigh})."
     }
 
     fun setDailyGoal(minutes: Int) {
@@ -444,8 +475,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Ajoute un instrument au profil et le choisit. */
-    fun addFlute(c: FluteConfig) {
+    fun addFlute(c0: FluteConfig) {
         stopListening()
+        val c = c0.copy(uid = java.util.UUID.randomUUID().toString().take(8))
         _fluteList.value = _fluteList.value + c
         fluteIdx = _fluteList.value.lastIndex
         storage.saveFluteList(_fluteList.value); storage.saveFluteIndex(fluteIdx)

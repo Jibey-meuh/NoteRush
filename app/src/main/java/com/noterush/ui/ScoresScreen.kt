@@ -17,6 +17,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,6 +73,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     var pasteCode by remember { mutableStateOf(false) }
     var voiceRange by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Int?>(null) }
+    var analysing by remember { mutableStateOf(false) }
     var adaptMsg by remember { mutableStateOf<String?>(null) }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -105,6 +108,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     " à " + NoteNames.western(settings.voiceHigh, settings.naming.takeIf { it != NoteNaming.SARGAM } ?: NoteNaming.SOLFEGE),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { voiceRange = true }) { Text("Changer") }
+                TextButton(onClick = { analysing = true }) { Text("🎙 Analyser") }
             }
             Seg(listOf("Toutes", "★ Favorites"), if (onlyFavorites) 1 else 0, { onlyFavorites = it == 1 }, Modifier.fillMaxWidth())
             Button(onClick = { composing = -1 }) { Text("+ Composer une partition") }
@@ -142,7 +146,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         items(shown, key = { sheets.getOrNull(it)?.id ?: it.toString() }) { i ->
             val s = scores[i]
             val sheet = sheets.getOrNull(i)
-            val instrument = if (settings.voiceSelected) "voice" else "flute"
+            val instrument = if (settings.voiceSelected) "voice" else com.noterush.core.Progress.fluteKey(flute.uid)
             val best = com.noterush.core.Progress.best(progress, s.title, instrument)
             Card(Modifier.fillMaxWidth().clickable { onPlay(i) }) {
                 Column(Modifier.padding(12.dp)) {
@@ -169,6 +173,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { vm.duplicateScore(i); adaptMsg = "« ${s.title} » dupliquée : la copie est juste en dessous." }) { Text("⧉ Dupliquer") }
                         TextButton(onClick = { adaptMsg = vm.adaptScoreToFlute(i) }) { Text("🪈 Adapter") }
+                        TextButton(onClick = { adaptMsg = vm.transposeForVoice(i) }) { Text("🎤 Pour ma voix") }
                         TextButton(onClick = { deleting = i }) { Text("🗑", fontSize = 20.sp) }
                     }
                     }
@@ -225,6 +230,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             confirmButton = { TextButton(onClick = { adaptMsg = null }) { Text("OK") } })
     }
     if (pasteCode) PasteCodeDialog(onAdd = { sh -> vm.addSheet(sh); pasteCode = false }, onClose = { pasteCode = false })
+    if (analysing) VoiceAnalysisDialog(vm, onClose = { analysing = false })
     if (voiceRange) VoiceRangeDialog(settings.voiceLow, settings.voiceHigh, settings.naming, onPick = { lo, hi ->
         vm.updateSettings(settings.copy(voiceLow = lo, voiceHigh = hi)); voiceRange = false
     }, onClose = { voiceRange = false })
@@ -490,5 +496,51 @@ private fun VoiceRangeDialog(low: Int, high: Int, naming: NoteNaming, onPick: (I
         },
         confirmButton = { TextButton(onClick = { onPick(lo, hi) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } },
+    )
+}
+
+/** Analyse de la tessiture : on chante du plus grave au plus aigu, l'app retient le registre utile. */
+@Composable
+private fun VoiceAnalysisDialog(vm: AppViewModel, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var phase by remember { mutableStateOf(0) }   // 0 = consigne, 1 = enregistrement, 2 = résultat
+    var left by remember { mutableStateOf(12) }
+    var result by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val nm = if (settings.naming == NoteNaming.SARGAM) NoteNaming.SOLFEGE else settings.naming
+    AlertDialog(
+        onDismissRequest = { if (phase != 1) onClose() },
+        title = { Text("Analyser ma voix") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (phase) {
+                    0 -> Text("Appuie sur Commencer, puis chante « a » doucement, de ta note la plus grave à ta note la plus aiguë, " +
+                        "en glissant pendant 12 secondes. Ne force pas.")
+                    1 -> Text("Chante maintenant… encore $left s", fontWeight = FontWeight.Bold)
+                    else -> result?.let { (lo, hi) ->
+                        Text("Ta tessiture : de ${NoteNames.western(lo, nm)} à ${NoteNames.western(hi, nm)}.\n" +
+                            "Les partitions copiées « pour ma voix » seront transposées dans cette zone.")
+                    } ?: Text("Pas assez de notes chantées. Réessaie en chantant plus fort et plus longtemps.")
+                }
+            }
+        },
+        confirmButton = {
+            when (phase) {
+                0 -> TextButton(onClick = {
+                    phase = 1; left = 12
+                    scope.launch {
+                        val heard = vm.sampleVoice(12) { left = it }
+                        val r = com.noterush.core.VoiceFit.range(heard)
+                        result = r; phase = 2
+                    }
+                }) { Text("Commencer") }
+                1 -> {}
+                else -> TextButton(onClick = {
+                    result?.let { (lo, hi) -> vm.updateSettings(settings.copy(voiceLow = lo, voiceHigh = hi)) }
+                    onClose()
+                }, enabled = result != null) { Text("Appliquer") }
+            }
+        },
+        dismissButton = { if (phase != 1) TextButton(onClick = onClose) { Text("Fermer") } },
     )
 }

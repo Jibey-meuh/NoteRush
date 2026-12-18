@@ -83,7 +83,11 @@ fun HomeScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val todayMin = Progress.minutesOn(progress, today)
     val goal = progress.dailyGoalMinutes
     val challenge = Progress.dailyChallenge(progress, scores.map { it.title }, today)
-    val achievements = Progress.achievements(progress, today)
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val flute by vm.flute.collectAsStateWithLifecycle()
+    val instKey = if (settings.voiceSelected) "voice" else Progress.fluteKey(flute.uid)
+    // Succès de l'instrument choisi, puis les succès globaux
+    val achievements = Progress.achievements(progress, today, instKey) + Progress.globalAchievements(progress, today)
     val unlocked = achievements.count { it.unlocked }
     val startNow = Progress.startVsNow(progress)
     val bests = Progress.bestByTitle(progress)
@@ -190,7 +194,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         }
 
         // Succès
-        Card("Succès : $unlocked / ${achievements.size}") {
+        Card("Succès · ${if (settings.voiceSelected) "🎤 ma voix" else "🪈 " + flute.name} : $unlocked / ${achievements.size}") {
             val shown = if (showAllBadges) achievements else achievements.sortedBy { !it.unlocked }.take(6)
             shown.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
