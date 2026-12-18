@@ -48,3 +48,18 @@ class AdaptTest {
         assertTrue(SargamParser.parse(m.score.text).isNotEmpty())
     }
 }
+
+class AiLinesTest {
+    @Test fun overviewAndMerge() {
+        val o = AiScoreParser.parseOverview("<think>hmm</think>```json\n{\"title\":\"Valse\",\"bpm\":100,\"systems\":3,\"clef\":\"treble\",\"key\":\"1 sharp\"}\n```")
+        assertEquals(3, o.systems)
+        val p = AiScoreParser.systemPrompt(2, 3, o)
+        assertTrue(p.contains("line (system) number 2 of 3"))
+        assertTrue(p.contains("1 sharp"))
+        val a = AiScoreParser.parse("""{"notes":[{"p":"C4","d":1},{"p":"D4","d":1}]}""")
+        val b = AiScoreParser.parse("""{"notes":[{"p":"E4","d":2}]}""")
+        val m = AiScoreParser.merge(o, listOf(a, b))
+        assertEquals("Valse", m.title); assertEquals(100, m.bpm)
+        assertEquals(listOf(60, 62, 64), m.notes.map { it.midi })
+    }
+}

@@ -363,6 +363,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Lecture d'une photo en plusieurs passages, pour ne rien perdre des longues partitions :
+     * l'IA compte d'abord les lignes de musique, puis transcrit chaque ligne séparément.
+     * Si le comptage échoue, on revient à une lecture de la page entière d'un coup.
+     */
+    private suspend fun readPhotoLineByLine(s: com.noterush.data.AppSettings, b64: String): Pair<com.noterush.core.Melody, String?> {
+        _import.value = ImportState.Busy("L'IA regarde la partition…")
+        val overview = runCatching { AiScoreParser.parseOverview(com.noterush.ai.AiClient.readImage(s, AiScoreParser.OVERVIEW_PROMPT, b64)) }
+            .getOrElse { e -> if (e is AiScoreParser.AiException && e.message?.startsWith("L'IA n'a pas pu") == true) throw e else null }
+        if (overview == null || overview.systems <= 1) {
+            _import.value = ImportState.Busy("L'IA lit la partition… (jusqu'à une minute)")
+            val m = AiScoreParser.parse(com.noterush.ai.AiClient.readImage(s, AiScoreParser.PROMPT, b64))
+            return (if (overview != null && overview.title.isNotBlank()) m.copy(title = overview.title) else m) to null
+        }
+        val lines = ArrayList<com.noterush.core.Melody>()
+        val missed = ArrayList<Int>()
+        var lastError: Exception? = null
+        for (i in 1..overview.systems) {
+            _import.value = ImportState.Busy("L'IA lit la ligne $i sur ${overview.systems}…")
+            var line: com.noterush.core.Melody? = null
+            for (attempt in 0..1) {
+                line = try {
+                    AiScoreParser.parse(com.noterush.ai.AiClient.readImage(s, AiScoreParser.systemPrompt(i, overview.systems, overview), b64))
+                } catch (e: Exception) { lastError = e; null }
+                if (line != null) break
+            }
+            if (line != null) lines += line else missed += i
+        }
+        if (lines.isEmpty()) throw lastError ?: AiScoreParser.AiException("Aucune note reconnue sur la photo")
+        val note = if (missed.isEmpty()) "L'IA a lu les ${overview.systems} lignes de la partition."
+            else "⚠ L'IA n'a pas pu lire la ou les ligne(s) ${missed.joinToString(", ")} sur ${overview.systems} : complète-les dans le code ou réessaie."
+        return AiScoreParser.merge(overview, lines) to note
+    }
+
     /** Envoie la photo d'une partition à l'IA gratuite, puis adapte la mélodie lue à la flûte. */
     fun importPhoto(uri: Uri) {
         _import.value = ImportState.Busy("Préparation de la photo…")
@@ -382,10 +416,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     bmp.recycle()
                     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
                 }
-                _import.value = ImportState.Busy("L'IA lit la partition… (jusqu'à une minute)")
                 val s = _settings.value
-                val answer = com.noterush.ai.AiClient.readImage(s, AiScoreParser.PROMPT, b64)
-                ImportState.Ready(withContext(Dispatchers.Default) { Transposer.direct(AiScoreParser.parse(answer), _flute.value) })
+                val (melody, note) = readPhotoLineByLine(s, b64)
+                ImportState.Ready(withContext(Dispatchers.Default) { Transposer.direct(melody, _flute.value).copy(note = note) })
             } catch (e: Exception) {
                 ImportState.Failed(e.message ?: "Lecture impossible")
             }

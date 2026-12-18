@@ -15,12 +15,14 @@ data class FittedScore(
     val asWritten: Boolean = false,
     /** Une syllabe par note de [score] (null = pas de parole), ou null si la partition importée n'a pas de paroles. */
     val lyrics: List<String?>? = null,
+    /** Remarque ajoutée à l'explication (ex. lignes de la photo que l'IA n'a pas pu lire). */
+    val note: String? = null,
 ) {
     /** Explication en français simple de ce qui a été fait. */
-    fun report(): String = if (asWritten) {
+    fun report(): String = (note?.let { "$it " } ?: "") + if (asWritten) {
         "Partition gardée telle qu'elle est écrite." +
             (if (lyrics != null) " Paroles lues : ${lyrics.count { it != null }} syllabes (à vérifier après « / » dans le code)." else "") +
-            if (approximatedNotes > 0) " $approximatedNotes note(s) n'existent pas sur votre flûte : vous pourrez utiliser « Adapter à ma flûte » dans la bibliothèque." else ""
+            if (approximatedNotes > 0) " $approximatedNotes note(s) n'existent pas sur votre flûte : vous pourrez utiliser « Adapter » dans la bibliothèque." else ""
     } else buildList {
         if (shiftSemitones == 0) add("Aucune transposition nécessaire.")
         else add("Transposé de ${if (shiftSemitones > 0) "+" else ""}$shiftSemitones demi-tons pour tomber dans la tonalité de votre flûte.")
