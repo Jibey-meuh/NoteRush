@@ -118,44 +118,65 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
     var target by remember { mutableStateOf<WarmupNote?>(null) }
     var pct by remember { mutableStateOf<Int?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
-    var free by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }   // vrai quand c'est à toi de chanter
 
     fun stop() { job?.cancel(); job = null; running = false; target = null; vm.audio.mixer.clear() }
 
-    fun run(withVoice: Boolean) {
+    /**
+     * mode 0 = écouter le modèle ; 1 = chanter en même temps que le modèle ;
+     * 2 = écouter l'exemple puis chanter seul (le piano joue chaque motif, puis on le répète sans piano).
+     */
+    fun run(mode: Int) {
         stop()
         val p = w.pattern ?: return
-        running = true; sing = withVoice; pct = null
+        running = true; sing = mode != 0; pct = null
         vm.audio.start()
+        // Construit la suite des notes : (note, début en temps, jouée au piano ?, notée ?)
+        data class Step(val n: WarmupNote, val at: Double, val play: Boolean, val score: Boolean)
+        val steps = ArrayList<Step>()
+        if (mode == 2) {
+            val groups = ArrayList<MutableList<WarmupNote>>()
+            notes.forEach { n -> if (n.syllable == null || groups.isEmpty()) groups += mutableListOf(n) else groups.last() += n }
+            var t = 0.0
+            for (g in groups) {
+                val g0 = g.first().startBeat
+                val len = g.maxOf { it.startBeat + it.beats } - g0
+                g.forEach { steps += Step(it, t + it.startBeat - g0, true, false) }          // l'exemple
+                val t2 = t + len + 0.5
+                g.forEach { if (it.syllable != null) steps += Step(it, t2 + it.startBeat - g0, false, true) }  // à toi
+                t = t2 + len + 1.0
+            }
+        } else notes.forEach { steps += Step(it, it.startBeat, true, mode == 1) }
         job = scope.launch {
             val spb = 60.0 / p.bpm
             val t0 = System.nanoTime()
             var next = 0
             var hits = 0; var total = 0
-            val end = notes.maxOf { it.startBeat + it.beats }
+            val end = steps.maxOf { it.at + it.n.beats }
             while (isActive) {
                 val beat = (System.nanoTime() - t0) / 1e9 / spb
                 if (beat > end) break
-                while (next < notes.size && notes[next].startBeat <= beat) {
-                    val n = notes[next]
-                    vm.audio.mixer.add(PianoVoice(hzOf(n.midi), n.beats * spb + 0.3, sr, if (withVoice) 0.45f else 0.8f))
+                while (next < steps.size && steps[next].at <= beat) {
+                    val st = steps[next]
+                    if (st.play) vm.audio.mixer.add(PianoVoice(hzOf(st.n.midi), st.n.beats * spb + 0.3, sr, if (mode == 1) 0.45f else 0.8f))
                     next++
                 }
-                val cur = notes.lastOrNull { it.startBeat <= beat && beat < it.startBeat + it.beats }
-                target = cur
-                if (withVoice && cur != null && cur.syllable != null && beat - cur.startBeat > 0.25) {
+                val cur = steps.lastOrNull { it.at <= beat && beat < it.at + it.n.beats }
+                target = cur?.n
+                listening = cur?.score == true
+                if (cur != null && cur.score && cur.n.syllable != null && beat - cur.at > 0.25) {
                     total++
                     val hz = vm.live.value.hz
                     if (hz != null) {
-                        var c = (midiOf(hz) - cur.midi) * 100
+                        var c = (midiOf(hz) - cur.n.midi) * 100
                         c -= 1200 * (c / 1200).roundToInt()
                         if (abs(c) <= 40) hits++
                     }
                 }
                 delay(30)
             }
-            if (withVoice && total > 0) pct = (100.0 * hits / total).roundToInt()
-            running = false; target = null
+            if (mode != 0 && total > 0) pct = (100.0 * hits / total).roundToInt()
+            running = false; target = null; listening = false
         }
     }
 
@@ -176,34 +197,37 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!running) {
-                    OutlinedButton(onClick = { run(false) }) { Text("▶ Écouter le modèle") }
-                    Button(onClick = { run(true) }) { Text("🎤 Chanter avec le modèle") }
+                    Button(onClick = { run(2) }) { Text("🎧 Exemple puis à moi") }
+                    OutlinedButton(onClick = { run(1) }) { Text("🎤 En même temps") }
                 } else Button(onClick = { stop() }) { Text("■ Arrêter") }
             }
-        } else if (w.category == com.noterush.core.WarmupCategory.VOICE) {
-            OutlinedButton(onClick = { free = !free }) { Text(if (free) "Masquer ma voix" else "🎤 Voir ma voix") }
+            if (!running) TextButton(onClick = { run(0) }) { Text("▶ Écouter seulement le modèle") }
+            if (running && sing) Text(if (listening) "🎤 À toi de chanter !" else "🎧 Écoute l'exemple…",
+                fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (listening) bc.hot else bc.ink)
         }
 
-        if ((w.pattern != null && running && sing) || (w.pattern == null && free)) {
+        // Accordeur toujours visible : par rapport à la note à chanter, sinon à la note la plus proche
+        run {
             val hz = live.hz
             val m = hz?.let { midiOf(it) }
-            val tm = target?.takeIf { it.syllable != null }?.midi
-            val cents = if (m != null && tm != null) {
-                var c = (m - tm) * 100
-                c - 1200 * (c / 1200).roundToInt()
-            } else null
-            val col = if (tm != null) tuneColor(cents) else bc.ink
+            val tm = target?.takeIf { it.syllable != null && (listening || sing) }?.midi
+            val cents = when {
+                m != null && tm != null -> { val c = (m - tm) * 100; c - 1200 * (c / 1200).roundToInt() }
+                m != null -> (m - m.roundToInt()) * 100
+                else -> null
+            }
+            val col = tuneColor(cents)
             Column(Modifier.fillMaxWidth().background(bc.cell, RoundedCornerShape(14.dp)).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 if (tm != null) Text("À chanter : ${NoteNames.western(tm, settings.naming)}" + (target?.syllable?.let { " · « $it »" } ?: ""),
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.ink)
-                else if (w.pattern != null) Text("Écoute la note repère…", fontSize = 16.sp, color = bc.ink)
+                else Text("Ta note (accordeur)", fontSize = 16.sp, color = bc.ink)
                 Text(
                     m?.let { NoteNames.western(it.roundToInt(), settings.naming) } ?: "…",
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 56.sp, color = col,
                 )
+                AccordeurGauge(cents ?: 0.0, if (cents == null) Color.Gray else col)
                 if (cents != null) {
-                    AccordeurGauge(cents, col)
                     Text((if (cents > 0) "+" else "") + "${cents.roundToInt()} cents · " +
                         when { abs(cents) <= 40 -> "juste ✓"; cents > 0 -> "trop haut : baisse un peu"; else -> "trop bas : monte un peu" },
                         fontSize = 15.sp, color = col, fontWeight = FontWeight.Bold)

@@ -12,6 +12,10 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.8.1
+- Exercices de voix : « 🎧 Exemple puis à moi » (le piano joue chaque motif, puis tu le répètes seul, noté), « 🎤 En même temps » et « Écouter seulement ».
+- L'accordeur reste affiché en permanence (par rapport à la note à chanter, sinon à la note la plus proche).
+
 ## Version 0.8.0
 - Bibliothèque : en haut, choix de l'instrument (ma voix + chaque flûte ajoutée). Un seul bouton « 🔀 Transposer » crée une copie pour l'instrument choisi.
 - Bouton 🗑 remis sur chaque partition, et « ☑ Sélectionner pour supprimer » pour en supprimer plusieurs d'un coup.
