@@ -109,6 +109,9 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     val waitMode = false   // mode attente retiré de NoteRush
     var speed by remember { mutableStateOf(1.0) }
+    // Départ à la première note : la lecture attend que l'on chante ou joue la 1re note
+    var startOnNote by remember { mutableStateOf(false) }
+    var armed by remember { mutableStateOf(false) }
     var recordTake by remember { mutableStateOf(true) }
     var frame by remember { mutableIntStateOf(0) }
     var nowNanos by remember { mutableStateOf(0L) }
@@ -174,6 +177,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         saveSession(false)
         recorded = false; playSeconds = 0.0
         engine.reset(); scorer.reset(); popups.clear(); voiceTrail.clear(); frame++
+        armed = false
     }
 
     DisposableEffect(Unit) {
@@ -187,6 +191,15 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         var last = withFrameNanos { it }
         while (playing && !engine.finished) {
             withFrameNanos { now ->
+                if (armed) {
+                    // On attend la première note : rien ne défile tant qu'elle n'est pas jouée
+                    last = now
+                    nowNanos = now
+                    val firstKey = engine.notes.firstOrNull { it.note.swara != null }?.note?.let { it.swara!! to it.octave }
+                    if (firstKey != null && heard == firstKey) { armed = false; engine.seek(0.0) }
+                    frame++
+                    return@withFrameNanos
+                }
                 val before = engine.beat
                 playSeconds += (now - last) / 1e9
                 engine.update((now - last) / 1e9, heard)
@@ -248,6 +261,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     fun togglePlay() {
         if (engine.finished) resetAll()
         if (!playing && engine.beat <= -2.0) { newAchievements.clear(); if (recordTake) vm.newTake() }
+        if (!playing && startOnNote && engine.beat <= -2.0) armed = true
         playing = !playing
     }
 
@@ -306,6 +320,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                         fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
                 Seg(listOf("⏮ Début"), -1, { playing = false; resetAll() }, Modifier.width(100.dp))
+                Seg(listOf("🎵 1re note"), if (startOnNote) 0 else -1, { startOnNote = !startOnNote }, Modifier.width(110.dp))
                 Seg(listOf("Normal", "Lent", "Très lent"), listOf(1.0, 0.75, 0.5).indexOf(speed).coerceAtLeast(0),
                     { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.width(210.dp))
                 Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
@@ -423,6 +438,9 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                 { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.weight(1.6f))
             Seg(listOf("Début"), -1, { playing = false; resetAll() }, Modifier.weight(0.6f))
         }
+        Spacer8()
+        Seg(listOf("🎵 Démarrer à la 1re note"), if (startOnNote) 0 else -1, { startOnNote = !startOnNote }, Modifier.fillMaxWidth())
+        if (armed) Text("En attente : chante ou joue la 1re note pour démarrer…", color = bc.hot, fontWeight = FontWeight.Bold)
         Spacer8()
         Seg(listOf("⤢ Partition en plein écran (paysage)"), -1, { setFullscreen(true) }, Modifier.fillMaxWidth())
         Spacer8()

@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.6.1
+- « 🎵 Démarrer à la 1re note » (lecture de partition) : la partition attend que tu chantes ou joues la première note, puis démarre sans décompte.
+
 ## Version 0.6.0
 - Records et succès par instrument : chaque flûte et la voix ont leurs propres records (médailles) et leurs succès. Les anciens records de flûte sont rattachés à la flûte principale.
 - Succès globaux (toutes voix et flûtes confondues) : Voix et bambou, Polyvalent, Orchestre, Dix morceaux finis, Trois morceaux maîtrisés, Trois heures de musique.
