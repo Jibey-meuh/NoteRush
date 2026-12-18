@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -118,7 +119,15 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
     var target by remember { mutableStateOf<WarmupNote?>(null) }
     var pct by remember { mutableStateOf<Int?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
-    var listening by remember { mutableStateOf(false) }   // vrai quand c'est à toi de chanter
+    var listening by remember { mutableStateOf(false) }
+    // Exercice de note tenue : gamme choisie, note en cours, secondes tenues juste
+    var holdScale by remember { mutableStateOf(com.noterush.core.ScaleType.MAJOR) }
+    var holdIdx by remember { mutableIntStateOf(0) }
+    var holdTotal by remember { mutableIntStateOf(0) }
+    var held by remember { mutableStateOf(0.0) }
+    var holdDone by remember { mutableStateOf(false) }
+    var skip by remember { mutableStateOf(false) }
+    var replay by remember { mutableStateOf(false) }   // vrai quand c'est à toi de chanter
 
     fun stop() { job?.cancel(); job = null; running = false; target = null; vm.audio.mixer.clear() }
 
@@ -126,6 +135,40 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
      * mode 0 = écouter le modèle ; 1 = chanter en même temps que le modèle ;
      * 2 = écouter l'exemple puis chanter seul (le piano joue chaque motif, puis on le répète sans piano).
      */
+    /** Note tenue : chaque note de la gamme (montée puis descente) doit être tenue juste 3 secondes avant de passer à la suivante. */
+    fun holdRun() {
+        stop()
+        val seq0 = holdScale.semis.map { start + it } + (start + 12)
+        val seq = seq0 + seq0.reversed().drop(1)
+        running = true; sing = true; listening = true; holdDone = false; holdTotal = seq.size
+        vm.audio.start()
+        job = scope.launch {
+            for ((k, m) in seq.withIndex()) {
+                holdIdx = k; held = 0.0; skip = false
+                target = WarmupNote(m, 0.0, 4.0, "a")
+                vm.audio.mixer.add(PianoVoice(hzOf(m), 2.0, sr, 0.8f))
+                var last = System.nanoTime(); var off = 0.0; var sincePlay = 0.0
+                while (held < 3.0 && !skip && isActive) {
+                    delay(30)
+                    val now = System.nanoTime(); val dt = (now - last) / 1e9; last = now
+                    if (replay) { replay = false; vm.audio.mixer.add(PianoVoice(hzOf(m), 2.0, sr, 0.8f)); sincePlay = 0.0 }
+                    val hz = vm.live.value.hz
+                    val ok = hz != null && run {
+                        var c = (midiOf(hz) - m) * 100
+                        c -= 1200 * (c / 1200).roundToInt()
+                        abs(c) <= 40
+                    }
+                    if (ok) { held += dt; off = 0.0 } else { off += dt; if (off > 0.3) held = 0.0 }
+                    sincePlay += dt
+                    // Rappel de la note au piano si on cherche depuis longtemps
+                    if (sincePlay > 10 && held < 0.5) { vm.audio.mixer.add(PianoVoice(hzOf(m), 2.0, sr, 0.8f)); sincePlay = 0.0 }
+                }
+                delay(400)
+            }
+            holdDone = true; running = false; target = null; listening = false
+        }
+    }
+
     fun run(mode: Int) {
         stop()
         val p = w.pattern ?: return
@@ -189,7 +232,32 @@ private fun WarmupDetail(vm: AppViewModel, w: Warmup, onBack: () -> Unit) {
             w.howTo.forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 15.sp, color = bc.ink) }
         }
 
-        if (w.pattern != null) {
+        if (w.id == "unisson") {
+            Text("Gamme", fontWeight = FontWeight.Bold, color = bc.ink)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.noterush.core.ScaleType.entries.filter { it != com.noterush.core.ScaleType.CHROMATIC }.forEach { t ->
+                    androidx.compose.material3.FilterChip(selected = t == holdScale, enabled = !running,
+                        onClick = { holdScale = t }, label = { Text(t.label) })
+                }
+            }
+            Text("Note de départ : ${NoteNames.western(start, settings.naming)}", fontWeight = FontWeight.Bold, color = bc.ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(enabled = !running, onClick = { shift -= 1 }) { Text("Plus grave") }
+                OutlinedButton(enabled = !running, onClick = { shift += 1 }) { Text("Plus aigu") }
+            }
+            if (!running) Button(onClick = { holdRun() }) { Text(if (holdDone) "↻ Recommencer la gamme" else "▶ Commencer") }
+            else {
+                Text("Note ${holdIdx + 1} / $holdTotal · tiens-la 3 secondes", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.ink)
+                androidx.compose.material3.LinearProgressIndicator(progress = { (held / 3.0).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(12.dp), color = Color(0xFF2E7D32))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { replay = true }) { Text("🔊 Réentendre") }
+                    OutlinedButton(onClick = { skip = true }) { Text("Passer") }
+                    Button(onClick = { stop() }) { Text("■ Arrêter") }
+                }
+            }
+            if (holdDone && !running) Text("🎉 Gamme complète réussie !", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = bc.num)
+        } else if (w.pattern != null) {
             Text("Note de départ : ${NoteNames.western(start, settings.naming)}", fontWeight = FontWeight.Bold, color = bc.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(enabled = !running, onClick = { shift -= 1 }) { Text("Plus grave") }

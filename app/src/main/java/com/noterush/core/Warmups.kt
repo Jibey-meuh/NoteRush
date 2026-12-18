@@ -87,9 +87,10 @@ object Warmups {
             "Chante « ya » sur chaque note, légèrement détaché.",
             "Sur la note du haut, pense « vers l'avant », pas « vers le haut ».",
         ), WarmupPattern(listOf(0 to 0.5, 4 to 0.5, 7 to 0.5, 12 to 0.5, 7 to 0.5, 4 to 0.5, 0 to 1.0), "ya", climb = 4)),
-        Warmup("unisson", "Note tenue et justesse", WarmupCategory.EAR, 2, listOf(
-            "Écoute la note du modèle, puis chante-la sur « a » en la tenant 4 temps.",
-            "Regarde ta note : vise le vert, au centre.",
+        Warmup("unisson", "Note tenue et justesse", WarmupCategory.EAR, 5, listOf(
+            "Choisis une gamme. Le piano joue une note : chante-la sur « a ».",
+            "Tiens-la juste (dans le vert) pendant 3 secondes : alors seulement, on passe à la note suivante.",
+            "Tu montes toute la gamme, puis tu redescends. Prends ton temps, respire entre les notes.",
         ), WarmupPattern(listOf(0 to 4.0), "aaa", bpm = 70.0, climb = 3)),
         Warmup("rythme", "Rythme frappé-chanté", WarmupCategory.EAR, 2, listOf(
             "Active le métronome dans une partition, à 70.",
