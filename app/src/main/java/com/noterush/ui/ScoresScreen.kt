@@ -76,6 +76,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     var deleting by remember { mutableStateOf<Int?>(null) }
     var analysing by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
+    var transposing by remember { mutableStateOf<Int?>(null) }
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var confirmMulti by remember { mutableStateOf(false) }
     var adaptMsg by remember { mutableStateOf<String?>(null) }
@@ -198,7 +199,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     if (!selecting) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         TextButton(onClick = { vm.duplicateScore(i); adaptMsg = "« ${s.title} » dupliquée : la copie est juste en dessous." }) { Text("⧉ Dupliquer") }
                         // Transposer vers l'instrument choisi en haut (voix ou flûte)
-                        TextButton(onClick = { adaptMsg = if (settings.voiceSelected) vm.transposeForVoice(i) else vm.adaptScoreToFlute(i) }) { Text("🔀 Transposer") }
+                        TextButton(onClick = { transposing = i }) { Text("🔀 Transposer") }
                         Box(Modifier.weight(1f))
                         TextButton(onClick = { deleting = i }) { Text("🗑", fontSize = 22.sp) }
                     }
@@ -257,6 +258,24 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     }
     if (pasteCode) PasteCodeDialog(onAdd = { sh -> vm.addSheet(sh); pasteCode = false }, onClose = { pasteCode = false })
     if (analysing) VoiceAnalysisDialog(vm, onClose = { analysing = false })
+    transposing?.let { ti ->
+        AlertDialog(
+            onDismissRequest = { transposing = null },
+            title = { Text("Transposer « ${scores.getOrNull(ti)?.title ?: ""} »") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Une copie est créée, l'original ne change pas.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { adaptMsg = vm.transposeOctave(ti, -12); transposing = null }, modifier = Modifier.fillMaxWidth()) { Text("⬇ Octave en dessous") }
+                    OutlinedButton(onClick = { adaptMsg = vm.transposeOctave(ti, 12); transposing = null }, modifier = Modifier.fillMaxWidth()) { Text("⬆ Octave au-dessus") }
+                    OutlinedButton(onClick = {
+                        adaptMsg = if (settings.voiceSelected) vm.transposeForVoice(ti) else vm.adaptScoreToFlute(ti); transposing = null
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (settings.voiceSelected) "🎯 Dans ma tessiture (auto)" else "🪈 Adapter à ${flute.name}") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { transposing = null }) { Text("Annuler") } },
+        )
+    }
     if (confirmMulti) AlertDialog(
         onDismissRequest = { confirmMulti = false },
         title = { Text("Supprimer ${chosen.size} partition(s) ?") },

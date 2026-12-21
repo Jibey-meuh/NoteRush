@@ -115,6 +115,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 
+    /** Crée une copie de la partition [idx] déplacée d'une octave (+12 au-dessus, -12 en dessous). */
+    fun transposeOctave(idx: Int, semis: Int): String? {
+        val sh = _sheets.value.getOrNull(idx) ?: return null
+        val label = if (semis > 0) "octave au-dessus" else "octave en dessous"
+        val copy = sh.copy(id = com.noterush.core.Sheet.newId(), favorite = false, title = "${sh.title} ($label)",
+            notes = sh.notes.map { n -> n.midi?.let { n.copy(midi = it + semis) } ?: n })
+        setSheets(_sheets.value.toMutableList().also { it.add(idx + 1, copy) })
+        return "« ${copy.title} » ajoutée juste en dessous."
+    }
+
     /** Crée une copie de la partition [idx] transposée dans la tessiture de voix. */
     fun transposeForVoice(idx: Int): String? {
         val sh = _sheets.value.getOrNull(idx) ?: return null

@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.8.8
+- Bouton « 🔀 Transposer » : choix « ⬇ Octave en dessous », « ⬆ Octave au-dessus », ou automatique (dans ma tessiture à la voix, adapter à la flûte sinon). Une copie est créée.
+
 ## Version 0.8.7
 - Transposer pour ma voix : la partition est d'abord déplacée par octaves entières vers le milieu de ta tessiture (une voix basse descend d'une octave), puis ajustée de quelques demi-tons seulement si des notes dépassent.
 
