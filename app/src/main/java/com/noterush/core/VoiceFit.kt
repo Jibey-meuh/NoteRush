@@ -15,12 +15,21 @@ object VoiceFit {
         return lo to hi
     }
 
-    /** Décalage (en demi-tons, entre -12 et +12) qui met le moins de notes hors tessiture. */
+    /**
+     * Décalage (en demi-tons) qui place la mélodie au milieu de la tessiture :
+     * d'abord par octaves entières (une voix basse descend d'une octave), puis un petit ajustement
+     * de quelques demi-tons seulement si des notes dépassent encore.
+     */
     fun bestShift(midis: List<Int>, low: Int, high: Int): Int {
-        var best = 0; var bestCost = Double.MAX_VALUE
-        for (s in -12..12) {
+        if (midis.isEmpty()) return 0
+        val mc = (midis.min() + midis.max()) / 2.0
+        val vc = (low + high) / 2.0
+        val octave = 12 * Math.round((vc - mc) / 12.0).toInt()
+        var best = octave; var bestCost = Double.MAX_VALUE
+        for (s in octave - 5..octave + 5) {
             val out = midis.count { it + s !in low..high }
-            val cost = out * 10.0 + abs(s) * 0.1
+            // Peu de notes hors tessiture d'abord, puis rester proche de l'octave et du centre de la voix
+            val cost = out * 100.0 + abs(s - octave) * 2.0 + abs(mc + s - vc) * 0.1
             if (cost < bestCost) { bestCost = cost; best = s }
         }
         return best
