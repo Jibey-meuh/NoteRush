@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -370,6 +372,7 @@ private fun VoiceTuner(vm: AppViewModel, onBack: () -> Unit) {
     }
     val lo = settings.voiceLow; val hi = maxOf(settings.voiceHigh, lo + 12)
     var target by rememberSaveable { mutableIntStateOf((lo + hi) / 2) }
+    var clefMode by rememberSaveable { mutableIntStateOf(0) }   // 0 auto, 1 sol, 2 fa
     val m = live.hz?.let { midiOf(it) }
     val cents = m?.let { val c = (it - target) * 100; c - 1200 * (c / 1200).roundToInt() }
     val col = tuneColor(cents)
@@ -399,7 +402,8 @@ private fun VoiceTuner(vm: AppViewModel, onBack: () -> Unit) {
                     label = { Text(NoteNames.western(n, settings.naming)) })
             }
         }
-        TunerStaff(target, m, col)
+        Seg(listOf("Clé auto", "Clé de sol", "Clé de fa"), clefMode, { clefMode = it }, Modifier.fillMaxWidth())
+        TunerStaff(target, m, col, bass = when (clefMode) { 1 -> false; 2 -> true; else -> target < 57 })
         Column(Modifier.fillMaxWidth().background(bc.cell, RoundedCornerShape(14.dp)).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Tu chantes", fontSize = 14.sp, color = bc.ink)
@@ -420,16 +424,36 @@ private fun pitchColorFor(midi: Int, settings: com.noterush.data.AppSettings): C
 
 /** Portée : la note visée (ronde) et la note chantée (point coloré), en clé de sol ou de fa selon la hauteur. */
 @Composable
-private fun TunerStaff(target: Int, sung: Double?, sungColor: Color) {
+private fun TunerStaff(target: Int, sung: Double?, sungColor: Color, bass: Boolean) {
     val bc = LocalNoteRush.current
-    val bass = target < 57
-    Text(if (bass) "Clé de fa" else "Clé de sol", fontSize = 12.sp, color = bc.ink)
     Canvas(Modifier.fillMaxWidth().height(190.dp).background(bc.paper, RoundedCornerShape(14.dp))) {
         val w = size.width; val h = size.height
         val half = h / 22f                       // un demi-interligne
         val mid = if (bass) 22 else 34          // ligne du milieu : ré3 (fa) ou si4 (sol)
         fun y(step: Int) = h / 2 - (step - mid) * half
-        for (k in -4..4 step 2) drawLine(Color(0xFF444444), Offset(w * 0.06f, y(mid + k)), Offset(w * 0.94f, y(mid + k)), 2f)
+        for (k in -4..4 step 2) drawLine(Color(0xFF444444), Offset(w * 0.04f, y(mid + k)), Offset(w * 0.96f, y(mid + k)), 2f)
+        // La clé, dessinée au début de la portée
+        val sp = 2 * half
+        val ink = Color(0xFF2D0F2A)
+        val cx = w * 0.06f
+        if (!bass) {
+            val kc = 7.4f * sp / 1191f
+            val yb = y(mid - 4)
+            withTransform({ translate(cx + 6f - 120 * kc, yb + 1.4f * sp - 291 * kc); scale(kc, -kc, Offset.Zero) }) { drawPath(tunerClef, ink) }
+        } else {
+            // Clé de fa : la boule sur la ligne du fa, la courbe, et les deux points autour de la ligne
+            val yF = y(mid + 2)
+            val x = cx + sp * 0.4f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x, yF)
+                cubicTo(x, yF - 1.2f * sp, x + 2.2f * sp, yF - 1.3f * sp, x + 2.2f * sp, yF)
+                cubicTo(x + 2.2f * sp, yF + 1.6f * sp, x + 1.0f * sp, yF + 2.6f * sp, x - 0.2f * sp, yF + 3.2f * sp)
+            }
+            drawPath(path, ink, style = androidx.compose.ui.graphics.drawscope.Stroke(0.28f * sp))
+            drawCircle(ink, 0.38f * sp, Offset(x + 0.25f * sp, yF))
+            drawCircle(ink, 0.17f * sp, Offset(x + 2.8f * sp, yF - 0.5f * sp))
+            drawCircle(ink, 0.17f * sp, Offset(x + 2.8f * sp, yF + 0.5f * sp))
+        }
         fun ledger(step: Int, x: Float) {
             var s = mid + 6
             while (s <= step) { drawLine(Color(0xFF444444), Offset(x - 26f, y(s)), Offset(x + 26f, y(s)), 2f); s += 2 }
@@ -452,7 +476,9 @@ private fun TunerStaff(target: Int, sung: Double?, sungColor: Color) {
                 drawLine(color, Offset(sx - 9f, c.y + half * 0.5f), Offset(sx + 9f, c.y + half * 0.2f), 3f)
             }
         }
-        note(target, w * 0.38f, Color(0xFF2D0F2A), false)
+        note(target, w * 0.42f, Color(0xFF2D0F2A), false)
         sung?.let { s -> note(s.roundToInt(), w * 0.64f, sungColor, true) }
     }
 }
+
+private val tunerClef by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(CLEF_PATH).toPath() }
