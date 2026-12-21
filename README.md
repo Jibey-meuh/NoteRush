@@ -12,6 +12,9 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.8.5
+- Onglet Voix : l'accordeur est de retour (🎯 en haut de la liste). On choisit une note (dans sa tessiture ou avec − / +), on l'écoute au piano, et la portée affiche la note visée et la note chantée en direct, avec l'aiguille juste / trop haut / trop bas.
+
 ## Version 0.8.4
 - Option « Démarrer à la 1re note » retirée : la partition démarre avec le bouton Jouer, après le décompte.
 

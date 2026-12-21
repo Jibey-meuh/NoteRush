@@ -59,18 +59,32 @@ import kotlin.math.roundToInt
 @Composable
 fun WarmupScreen(vm: AppViewModel) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    if (openId == "tuner") { VoiceTuner(vm) { openId = null }; return }
     val open = Warmups.all.firstOrNull { it.id == openId }
-    if (open == null) WarmupList(vm) { openId = it.id } else WarmupDetail(vm, open) { openId = null }
+    if (open == null) WarmupList(vm, onTuner = { openId = "tuner" }) { openId = it.id } else WarmupDetail(vm, open) { openId = null }
 }
 
 @Composable
-private fun WarmupList(vm: AppViewModel, onOpen: (Warmup) -> Unit) {
+private fun WarmupList(vm: AppViewModel, onTuner: () -> Unit, onOpen: (Warmup) -> Unit) {
     val bc = LocalNoteRush.current
     Column(Modifier.fillMaxSize().background(bc.bg).padding(14.dp)) {
         Text("Échauffement de la voix", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = bc.ink)
         Text("Une dizaine de minutes avant de chanter : détends-toi, respire, puis fais chauffer la voix en douceur.",
             fontSize = 14.sp, color = bc.ink, modifier = Modifier.padding(vertical = 6.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().background(bc.cell, RoundedCornerShape(14.dp)).clickable { onTuner() }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("🎯", fontSize = 28.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Accordeur", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.ink)
+                        Text("Choisis une note, écoute-la, et vois ta voix sur la portée", fontSize = 13.sp, color = bc.ink)
+                    }
+                    Text("›", fontSize = 24.sp, color = bc.ink)
+                }
+            }
             items(Warmups.all) { w ->
                 Row(
                     Modifier.fillMaxWidth().background(bc.cell, RoundedCornerShape(14.dp)).clickable { onOpen(w) }.padding(12.dp),
@@ -336,5 +350,109 @@ private fun AccordeurGauge(cents: Double, color: Color) {
             drawCircle(Color.White, 13f, Offset(x, h / 2))
             drawCircle(color, 10f, Offset(x, h / 2))
         }
+    }
+}
+
+/**
+ * Accordeur de la voix : on choisit une note, on peut l'écouter au piano,
+ * et la portée montre la note visée et la note chantée en direct.
+ */
+@Composable
+private fun VoiceTuner(vm: AppViewModel, onBack: () -> Unit) {
+    val bc = LocalNoteRush.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val live by vm.live.collectAsStateWithLifecycle()
+    val sr = AudioOut.SAMPLE_RATE
+    DisposableEffect(Unit) {
+        vm.stopListening()
+        vm.startListening(null, 65.0, 1100.0)
+        onDispose { vm.stopListening(); vm.audio.mixer.clear() }
+    }
+    val lo = settings.voiceLow; val hi = maxOf(settings.voiceHigh, lo + 12)
+    var target by rememberSaveable { mutableIntStateOf((lo + hi) / 2) }
+    val m = live.hz?.let { midiOf(it) }
+    val cents = m?.let { val c = (it - target) * 100; c - 1200 * (c / 1200).roundToInt() }
+    val col = tuneColor(cents)
+    // Temps passé juste sur la note
+    val okSince = remember { longArrayOf(0L) }   // simple mémoire, pas un état (pas de recomposition en boucle)
+    val okNow = cents != null && abs(cents) <= 40
+    if (!okNow) okSince[0] = 0L else if (okSince[0] == 0L) okSince[0] = System.currentTimeMillis()
+    val heldSec = if (okSince[0] == 0L) 0.0 else (System.currentTimeMillis() - okSince[0]) / 1000.0
+
+    fun playTarget() { vm.audio.start(); vm.audio.mixer.add(PianoVoice(hzOf(target), 1.8, sr, 0.8f)) }
+
+    Column(Modifier.fillMaxSize().background(bc.bg).verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TextButton(onClick = onBack) { Text("‹ Retour", color = bc.ink) }
+        Text("Accordeur", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = bc.ink)
+        Text("Note à chanter", fontWeight = FontWeight.Bold, color = bc.ink)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { target = (target - 1).coerceAtLeast(36) }) { Text("−") }
+            Text(NoteNames.western(target, settings.naming), fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 28.sp,
+                color = pitchColorFor(target, settings))
+            OutlinedButton(onClick = { target = (target + 1).coerceAtMost(84) }) { Text("+") }
+            Button(onClick = { playTarget() }) { Text("🔊 Écouter") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (lo..hi).forEach { n ->
+                androidx.compose.material3.FilterChip(selected = n == target, onClick = { target = n; playTarget() },
+                    label = { Text(NoteNames.western(n, settings.naming)) })
+            }
+        }
+        TunerStaff(target, m, col)
+        Column(Modifier.fillMaxWidth().background(bc.cell, RoundedCornerShape(14.dp)).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Tu chantes", fontSize = 14.sp, color = bc.ink)
+            Text(m?.let { NoteNames.western(it.roundToInt(), settings.naming) } ?: "…",
+                fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 48.sp, color = col)
+            AccordeurGauge(cents ?: 0.0, if (cents == null) Color.Gray else col)
+            if (cents != null) Text((if (cents > 0) "+" else "") + "${cents.roundToInt()} cents · " +
+                when { abs(cents) <= 40 -> "juste ✓"; cents > 0 -> "trop haut : baisse un peu"; else -> "trop bas : monte un peu" },
+                fontSize = 15.sp, color = col, fontWeight = FontWeight.Bold)
+            if (heldSec >= 0.5) Text("Juste depuis ${"%.1f".format(heldSec)} s" + if (heldSec >= 3) " 🎉" else "", color = bc.num, fontWeight = FontWeight.Bold)
+            live.error?.let { Text(it, color = bc.hot) }
+        }
+    }
+}
+
+private fun pitchColorFor(midi: Int, settings: com.noterush.data.AppSettings): Color =
+    runCatching { pitchColor(midi, settings) }.getOrDefault(Color.Unspecified)
+
+/** Portée : la note visée (ronde) et la note chantée (point coloré), en clé de sol ou de fa selon la hauteur. */
+@Composable
+private fun TunerStaff(target: Int, sung: Double?, sungColor: Color) {
+    val bc = LocalNoteRush.current
+    val bass = target < 57
+    Text(if (bass) "Clé de fa" else "Clé de sol", fontSize = 12.sp, color = bc.ink)
+    Canvas(Modifier.fillMaxWidth().height(190.dp).background(bc.paper, RoundedCornerShape(14.dp))) {
+        val w = size.width; val h = size.height
+        val half = h / 22f                       // un demi-interligne
+        val mid = if (bass) 22 else 34          // ligne du milieu : ré3 (fa) ou si4 (sol)
+        fun y(step: Int) = h / 2 - (step - mid) * half
+        for (k in -4..4 step 2) drawLine(Color(0xFF444444), Offset(w * 0.06f, y(mid + k)), Offset(w * 0.94f, y(mid + k)), 2f)
+        fun ledger(step: Int, x: Float) {
+            var s = mid + 6
+            while (s <= step) { drawLine(Color(0xFF444444), Offset(x - 26f, y(s)), Offset(x + 26f, y(s)), 2f); s += 2 }
+            s = mid - 6
+            while (s >= step) { drawLine(Color(0xFF444444), Offset(x - 26f, y(s)), Offset(x + 26f, y(s)), 2f); s -= 2 }
+        }
+        fun note(midi: Int, x: Float, color: Color, filled: Boolean) {
+            val st = com.noterush.core.SheetMusic.staffStep(midi)
+            ledger(st, x)
+            val c = Offset(x, y(st))
+            if (filled) drawCircle(color, half * 0.95f, c)
+            else drawOval(color, topLeft = Offset(x - half * 1.3f, c.y - half * 0.9f),
+                size = androidx.compose.ui.geometry.Size(half * 2.6f, half * 1.8f), style = androidx.compose.ui.graphics.drawscope.Stroke(4f))
+            if (com.noterush.core.SheetMusic.isSharp(midi)) {
+                // dièse : deux traits verticaux et deux obliques
+                val sx = x - half * 2.6f
+                drawLine(color, Offset(sx - 4f, c.y - half * 1.2f), Offset(sx - 4f, c.y + half * 1.2f), 2.5f)
+                drawLine(color, Offset(sx + 4f, c.y - half * 1.2f), Offset(sx + 4f, c.y + half * 1.2f), 2.5f)
+                drawLine(color, Offset(sx - 9f, c.y - half * 0.3f), Offset(sx + 9f, c.y - half * 0.6f), 3f)
+                drawLine(color, Offset(sx - 9f, c.y + half * 0.5f), Offset(sx + 9f, c.y + half * 0.2f), 3f)
+            }
+        }
+        note(target, w * 0.38f, Color(0xFF2D0F2A), false)
+        sung?.let { s -> note(s.roundToInt(), w * 0.64f, sungColor, true) }
     }
 }
