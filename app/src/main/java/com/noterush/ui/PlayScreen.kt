@@ -109,9 +109,6 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     val waitMode = false   // mode attente retiré de NoteRush
     var speed by remember { mutableStateOf(1.0) }
-    // Départ à la première note : la lecture attend que l'on chante ou joue la 1re note
-    var startOnNote by remember { mutableStateOf(true) }
-    var armed by remember { mutableStateOf(false) }
     var recordTake by remember { mutableStateOf(true) }
     var frame by remember { mutableIntStateOf(0) }
     var nowNanos by remember { mutableStateOf(0L) }
@@ -177,7 +174,6 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         saveSession(false)
         recorded = false; playSeconds = 0.0
         engine.reset(); scorer.reset(); popups.clear(); voiceTrail.clear(); frame++
-        armed = false
     }
 
     DisposableEffect(Unit) {
@@ -185,38 +181,12 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         vm.audio.start()
         onDispose { saveSession(false); vm.setTakeRecording(false); vm.stopListening(); vm.audio.stop() }
     }
-    // « Démarrer à la 1re note » : l'écran écoute tout de suite et lance la partition dès que la 1re note est juste
-    val atStart = engine.beat <= -2.0 && !engine.finished
-    LaunchedEffect(startOnNote, atStart, playing) {
-        if (startOnNote && atStart && !playing) { newAchievements.clear(); if (recordTake) vm.newTake(); armed = true; playing = true }
-        if (!startOnNote && armed) { armed = false; playing = false }
-    }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         if (recordTake) vm.setTakeRecording(true)
         var last = withFrameNanos { it }
-        var goodSince = 0L   // depuis quand la 1re note est juste (0 = pas juste)
         while (playing && !engine.finished) {
             withFrameNanos { now ->
-                if (armed) {
-                    // On attend la première note JUSTE : rien ne défile tant qu'elle n'est pas jouée ou chantée correctement
-                    last = now
-                    nowNanos = now
-                    val first = engine.notes.firstOrNull { it.note.swara != null }?.note
-                    val ok = first != null && if (voice) {
-                        // À la voix : même note à 50 cents près (une octave d'écart est acceptée)
-                        liveMidi?.let { m ->
-                            var c = (m - (flute.saMidi + first.swara!!.semitone + 12 * first.octave)) * 100
-                            c -= 1200 * Math.round(c / 1200)
-                            kotlin.math.abs(c) <= 50
-                        } == true
-                    } else heard == (first.swara!! to first.octave)
-                    if (!ok) goodSince = 0L
-                    else if (goodSince == 0L) goodSince = now
-                    else if (now - goodSince > 250_000_000L) { armed = false; goodSince = 0L; engine.seek(0.0) }
-                    frame++
-                    return@withFrameNanos
-                }
                 val before = engine.beat
                 playSeconds += (now - last) / 1e9
                 engine.update((now - last) / 1e9, heard)
@@ -278,7 +248,6 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
     fun togglePlay() {
         if (engine.finished) resetAll()
         if (!playing && engine.beat <= -2.0) { newAchievements.clear(); if (recordTake) vm.newTake() }
-        if (!playing && startOnNote && engine.beat <= -2.0) armed = true
         playing = !playing
     }
 
@@ -333,11 +302,10 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                     modifier = Modifier.height(44.dp),
                 ) {
-                    Text(if (armed) "🎵 En attente" else if (playing) "❚❚ Pause" else if (engine.finished) "↻ Rejouer" else if (engine.beat > -2.0) "▶ Reprendre" else "▶ Jouer",
+                    Text(if (playing) "❚❚ Pause" else if (engine.finished) "↻ Rejouer" else if (engine.beat > -2.0) "▶ Reprendre" else "▶ Jouer",
                         fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
                 Seg(listOf("⏮ Début"), -1, { playing = false; resetAll() }, Modifier.width(100.dp))
-                Seg(listOf("🎵 1re note"), if (startOnNote) 0 else -1, { startOnNote = !startOnNote }, Modifier.width(110.dp))
                 Seg(listOf("Normal", "Lent", "Très lent"), listOf(1.0, 0.75, 0.5).indexOf(speed).coerceAtLeast(0),
                     { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.width(210.dp))
                 Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
@@ -447,7 +415,7 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text(if (armed) "En attente de la 1re note" else if (playing) "Pause" else if (engine.finished) "Rejouer" else if (engine.beat > -2.0) "Reprendre" else "Jouer", fontSize = 20.sp) }
+        ) { Text(if (playing) "Pause" else if (engine.finished) "Rejouer" else if (engine.beat > -2.0) "Reprendre" else "Jouer", fontSize = 20.sp) }
 
         Spacer8()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -455,9 +423,6 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                 { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.weight(1.6f))
             Seg(listOf("Début"), -1, { playing = false; resetAll() }, Modifier.weight(0.6f))
         }
-        Spacer8()
-        Seg(listOf("🎵 Démarrer à la 1re note"), if (startOnNote) 0 else -1, { startOnNote = !startOnNote }, Modifier.fillMaxWidth())
-        if (armed) Text("En attente : chante ou joue la 1re note pour démarrer…", color = bc.hot, fontWeight = FontWeight.Bold)
         Spacer8()
         Seg(listOf("⤢ Partition en plein écran (paysage)"), -1, { setFullscreen(true) }, Modifier.fillMaxWidth())
         Spacer8()
