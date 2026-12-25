@@ -70,6 +70,7 @@ private fun App(vm: AppViewModel = viewModel()) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var playingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     // Partition à jouer, préparée pour l'instrument choisi (voix ou flûte) au moment où on la lance
+    var editRequest by rememberSaveable { mutableStateOf<Int?>(null) }
     val playing = remember(playingIndex) { playingIndex?.let { vm.playData(it) } }
 
     // Touche retour : depuis un morceau ou un autre onglet, on revient au menu (Partitions).
@@ -102,7 +103,7 @@ private fun App(vm: AppViewModel = viewModel()) {
     }
 
     if (playing != null && hasMic) {
-        Scaffold { pad -> Box(Modifier.padding(pad)) { PlayScreen(vm, playing) { playingIndex = null } } }
+        Scaffold { pad -> Box(Modifier.padding(pad)) { PlayScreen(vm, playing, onEdit = { val i = playingIndex; playingIndex = null; tab = Tab.PLAY; editRequest = i }) { playingIndex = null } } }
         return
     }
 
@@ -126,7 +127,7 @@ private fun App(vm: AppViewModel = viewModel()) {
                 }
             } else when (tab) {
                 Tab.HOME -> HomeScreen(vm) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
-                Tab.PLAY -> ScoresScreen(vm) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
+                Tab.PLAY -> ScoresScreen(vm, editRequest, { editRequest = null }) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
                 Tab.WARMUP -> WarmupScreen(vm)
                 Tab.FLUTE -> FluteScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm)

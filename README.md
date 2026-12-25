@@ -12,6 +12,11 @@ NoteRush réunit deux applications existantes du même auteur :
 - **Chantons** (dépôt Voicehero) : la voix (tessiture, échauffements, accordeur avec courbe de la voix,
   séances guidées, jeu des gammes) et les partitions avec paroles. Ces modules seront intégrés étape par étape.
 
+## Version 0.8.9
+
+- À la fin d'une partition, bouton « ✏️ Modifier la partition » : ouvre directement l'éditeur.
+- Lecture : l'écran ne tourne plus tout seul. Quand on bascule le téléphone, un bouton gris rond apparaît en bas à droite pour passer en paysage ou en portrait.
+
 ## Version 0.8.8
 - Bouton « 🔀 Transposer » : choix « ⬇ Octave en dessous », « ⬆ Octave au-dessus », ou automatique (dans ma tessiture à la voix, adapter à la flûte sinon). Une copie est créée.
 

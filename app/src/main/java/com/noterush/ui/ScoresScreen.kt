@@ -52,7 +52,7 @@ import com.noterush.core.Score
 
 /** Liste des partitions : jouer, modifier, créer. */
 @Composable
-fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
+fun ScoresScreen(vm: AppViewModel, editRequest: Int? = null, onEditHandled: () -> Unit = {}, onPlay: (Int) -> Unit) {
     val scores by vm.scores.collectAsStateWithLifecycle()
     val sheets by vm.sheets.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
@@ -60,6 +60,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Int?>(null) }
     var composing by remember { mutableStateOf<Int?>(null) }
+    // « Modifier » demandé depuis la fin d'une lecture : on ouvre directement l'éditeur
+    androidx.compose.runtime.LaunchedEffect(editRequest) { if (editRequest != null) { composing = editRequest; onEditHandled() } }
     var textDraft by remember { mutableStateOf<Score?>(null) }
     var exporting by remember { mutableStateOf<Int?>(null) }
     var discover by remember { mutableStateOf<Int?>(null) }  // onglet ouvert de « Idées pour ma flûte »   // -1 = nouvelle partition

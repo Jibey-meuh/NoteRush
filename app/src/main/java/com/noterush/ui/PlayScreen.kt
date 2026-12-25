@@ -88,7 +88,7 @@ private const val PLAYHEAD = 0.28f   // position du repère rouge (28 % de la la
  * brille d'autant plus qu'elle est bien jouée, et les réussites d'affilée font des combos.
  */
 @Composable
-fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
+fun PlayScreen(vm: AppViewModel, data: PlayData, onEdit: (() -> Unit)? = null, onBack: () -> Unit) {
     val score = data.score
     val flute = data.config
     val voice = data.voice
@@ -257,16 +257,40 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var fullscreen by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
-        // Pendant le jeu, l'écran suit le téléphone (si la rotation auto est activée)
-        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        // L'écran reste en portrait : quand on bascule le téléphone, un bouton gris propose de tourner
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
     }
     fun setFullscreen(on: Boolean) {
         fullscreen = on
         activity?.requestedOrientation =
             if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
+    // Position réelle du téléphone (capteur), indépendante de l'affichage
+    var physLandscape by remember { mutableStateOf<Boolean?>(null) }
+    DisposableEffect(Unit) {
+        val l = object : android.view.OrientationEventListener(ctx) {
+            override fun onOrientationChanged(o: Int) {
+                if (o == ORIENTATION_UNKNOWN) return
+                val v = when {
+                    o in 60..120 || o in 240..300 -> true
+                    o <= 30 || o >= 330 || o in 150..210 -> false
+                    else -> return
+                }
+                if (v != physLandscape) physLandscape = v
+            }
+        }
+        if (l.canDetectOrientation()) l.enable()
+        onDispose { l.disable() }
+    }
+    var showRotate by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(physLandscape, landscape) {
+        val p = physLandscape
+        showRotate = p != null && p != landscape
+        if (showRotate) { kotlinx.coroutines.delay(6000); showRotate = false }
+    }
+    fun toggleOrientation() { showRotate = false; setFullscreen(!landscape) }
     val immersive = fullscreen || landscape
     DisposableEffect(immersive) {
         val w = activity?.window
@@ -324,10 +348,19 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                     if (scorer.combo >= 2) Text("Combo ×${scorer.combo}", color = bc.hot, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
+            if (onEdit != null && engine.finished && !playing) {
+                Button(
+                    onClick = onEdit,
+                    colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                ) { Text("✏️ Modifier la partition") }
+            }
+            if (showRotate) RotateButton(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 64.dp)) { toggleOrientation() }
         }
         return
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(bc.bg).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
         // En-tête : titre, points, combo
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -476,12 +509,17 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
                     }
                     Text("Prise : %.0f s".format(takeSeconds), style = MaterialTheme.typography.bodySmall, color = bc.ink)
                 }
+                if (engine.finished && onEdit != null) {
+                    Seg(listOf("✏️ Modifier la partition"), -1, { onEdit() }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                }
             }
         }
         Text(
             "Faites glisser la partition au doigt pour avancer ou reculer. Touchez une note (à l'arrêt) pour changer sa couleur.",
             style = MaterialTheme.typography.bodySmall, color = bc.ink, modifier = Modifier.padding(vertical = 12.dp),
         )
+    }
+    if (showRotate) RotateButton(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { toggleOrientation() }
     }
 
     pickLane?.let { letter ->
@@ -492,6 +530,15 @@ fun PlayScreen(vm: AppViewModel, data: PlayData, onBack: () -> Unit) {
             onClose = { pickLane = null },
         )
     }
+}
+
+/** Bouton gris rond (comme celui d'Android) pour passer de portrait à paysage et inversement. */
+@Composable private fun RotateButton(modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.size(52.dp).background(Color(0xCC6B6B6B), androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text("⟳", color = Color.White, fontSize = 26.sp) }
 }
 
 @Composable private fun Spacer8() = Box(Modifier.height(8.dp))
